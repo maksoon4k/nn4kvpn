@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-import '../../../core_abstraction/app_settings_provider.dart';
 import '../../../widgets/port_ui/port_ui.dart';
 
 Uri youtubeAddress(String input) {

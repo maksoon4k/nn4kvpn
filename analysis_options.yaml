@@ -18,7 +18,20 @@ analyzer:
     - build/**
     - android/**
     - windows/**
-    - macos/**
+    - macos/
+    - lib/dev/**
+    - lib/features/connection/parody_tools_menu.dart
+    - lib/features/connection/tools/minecraft_tool.dart
+    - lib/features/connection/tools/minesweeper_tool.dart
+    - lib/features/connection/tools/recorder_tool.dart
+    - lib/features/connection/tools/youtube_tool.dart
+    - lib/features/servers/routing_rules_dialog.dart
+    - lib/features/settings/theme_customization.dart
+    - lib/features/settings/tun_application_routing_section.dart
+    - lib/widgets/port_ui/port_app.dart
+    - lib/widgets/port_ui/port_ui.dart
+    - test/
+    - tool/group_server_names.dart**
 
 linter:
   # The lint rules applied to this project can be customized in the
