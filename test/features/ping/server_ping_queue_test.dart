@@ -26,16 +26,19 @@ class PendingPingService extends PingService {
   final answers = <Completer<int?>>[];
   final modes = <PingMode>[];
   final urls = <String>[];
+  final sources = <PingSource>[];
   final started = StreamController<int>.broadcast(sync: true);
   @override
   Future<int?> ping(
     ServerConfig config, {
     required PingMode mode,
     required String pingTestUrl,
+    PingSource source = PingSource.local,
   }) {
     calls.add(config.address);
     modes.add(mode);
     urls.add(pingTestUrl);
+    sources.add(source);
     final answer = Completer<int?>();
     answers.add(answer);
     started.add(answers.length);
