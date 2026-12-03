@@ -1,12 +1,5 @@
-import 'dart:async';
-
-import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flux/features/connection/tools/youtube_tool.dart';
-import 'package:flux/widgets/port_ui/port_ui.dart';
-
-import '../../../support/tool_host.dart';
 
 void main() {
   test('home, real video links and search point to HTTPS YouTube', () {
