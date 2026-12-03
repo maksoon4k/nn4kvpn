@@ -126,35 +126,33 @@ class _ParodyToolsMenuState extends ConsumerState<ParodyToolsMenu> {
           description: 'Полноценный YouTube внутри приложения (WebView).',
         ),
       ),
-      if (settings.enableEasterEggs) ...[
-        _ToolEntry(
+      _ToolEntry(
+        'Матрица',
+        Icons.code,
+        () => _show(
           'Матрица',
-          Icons.code,
-          () => _show(
-            'Матрица',
-            const _MatrixRain(),
-            description: 'Дождь из символов — как в фильме.',
-          ),
+          const _MatrixRain(),
+          description: 'Дождь из символов.',
         ),
-        _ToolEntry(
+      ),
+      _ToolEntry(
+        'Котики',
+        Icons.pets,
+        () => _show(
           'Котики',
-          Icons.pets,
-          () => _show(
-            'Котики',
-            const _CatsEasterEgg(),
-            description: 'Случайные котики из интернета.',
-          ),
+          const _CatsEasterEgg(),
+          description: 'Случайные котики из интернета.',
         ),
-        _ToolEntry(
-          'Фейковый хак',
-          Icons.bug_report,
-                () => _show(
-                  'Фейковый хак',
-                  const _FakeHack(),
-                  description: 'Притворись хакером на 30 секунд.',
-                ),
+      ),
+      _ToolEntry(
+        'Фейковый хак',
+        Icons.bug_report,
+              () => _show(
+                'Фейковый хак',
+                const _FakeHack(),
+                description: 'Терминал хакерской имитации.',
               ),
-            ],
+            ),
         _ToolEntry('Сапёр', Icons.grid_on, () {
           final exit = ref.read(safeAppExitProvider);
           _show(
@@ -696,15 +694,15 @@ class _MatrixRainState extends State<_MatrixRain> with SingleTickerProviderState
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 50),
+      duration: const Duration(milliseconds: 100), // Reduced frame rate from 20fps to 10fps
     )..repeat();
 
-    // Создаём колонки
-    for (int i = 0; i < 40; i++) {
+    // Создаём колонки - reduced from 40 to 25 columns
+    for (int i = 0; i < 25; i++) {
       _columns.add(_MatrixColumn(
-        x: i * 18.0,
-        speed: 2 + _random.nextDouble() * 4,
-        chars: _randomChars(20 + _random.nextInt(20)),
+        x: i * 24.0,
+        speed: 1.5 + _random.nextDouble() * 3,
+        chars: _randomChars(15 + _random.nextInt(15)),
       ));
     }
   }
@@ -725,9 +723,13 @@ class _MatrixRainState extends State<_MatrixRain> with SingleTickerProviderState
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) {
-        return CustomPaint(
-          size: Size.infinite,
-          painter: _MatrixPainter(columns: _columns, controller: _controller),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            return CustomPaint(
+              size: constraints.biggest,
+              painter: _MatrixPainter(columns: _columns, controller: _controller),
+            );
+          },
         );
       },
     );
@@ -833,7 +835,16 @@ class _CatsEasterEggState extends State<_CatsEasterEgg> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Text('Случайные котики из интернета', style: PortText.p),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text('Случайные котики из интернета', style: PortText.p),
+          PortButton.outline(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Закрыть'),
+          ),
+        ],
+      ),
       const SizedBox(height: 12),
       if (_loading)
         const Center(child: CircularProgressIndicator(strokeWidth: 2))

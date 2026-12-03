@@ -252,28 +252,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _SettingRow(
             label: S.themeLabel,
-            // Залочено на Dark — светлая палитра ещё не доведена (см.
-            // ROADMAP.md, трек 18; main.dart, PortBrightness.current
-            // хардкожен в Brightness.dark независимо от этой настройки).
-            // System/Light временно убраны из списка вариантов — тот же
-            // приём, что и у "Ядро TUN-режима" ниже, где вариант тоже пока
-            // единственный.
-            child: PortSelect<AppThemeMode>(
-              initialValue: AppThemeMode.dark,
-              onChanged: (value) {
-                if (value != null) {
-                  notifier.update((s) => s.copyWith(themeMode: value));
-                }
-              },
-              options: [
-                PortSelectOption(
-                  value: AppThemeMode.dark,
-                  child: Text(S.themeDark),
-                ),
-              ],
-              selectedOptionBuilder: (context, value) =>
-                  Text(_themeModeLabel(value)),
-            ),
+            child: const ThemeModeSelector(),
           ),
           const SizedBox(height: 12),
           _SettingRow(
@@ -436,25 +415,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               style: PortText.muted,
             ),
             const SizedBox(height: 24),
-            _SettingRow(
-              label: 'YouTube внутри приложения',
-              child: PortSwitch(
-                value: settings.youtubeInApp,
-                onChanged: (value) =>
-                    notifier.update((s) => s.copyWith(youtubeInApp: value)),
-              ),
-            ),
-            const SizedBox(height: 12),
-            _SettingRow(
-              label: 'Пасхалки и экспериментальные фичи',
-              child: PortSwitch(
-                value: settings.enableEasterEggs,
-                onChanged: (value) =>
-                    notifier.update((s) => s.copyWith(enableEasterEggs: value)),
-              ),
-            ),
-            const SizedBox(height: 24),
             const AccentPresetSelector(),
+            const SizedBox(height: 24),
+            const CustomThemeManager(),
+            const SizedBox(height: 24),
+            const ThemeModeSelector(),
+            const SizedBox(height: 24),
+            const IconStyleSelector(),
+            const SizedBox(height: 24),
+            const WindowStyleSelector(),
             const SizedBox(height: 24),
             const CustomThemeManager(),
           ],
@@ -601,6 +570,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               style: PortText.muted,
             ),
           ],
+          const SizedBox(height: 12),
+          Text('Кастомный DNS-сервер (опционально)', style: PortText.small),
+          const SizedBox(height: 6),
+          PortInput(
+            initialValue: settings.tunCustomDnsServer,
+            placeholder: 'Например: 1.1.1.1 или 8.8.8.8 (пусто = авто)',
+            onSubmitted: (value) {
+              final server = value.trim();
+              notifier.update(
+                (s) => s.copyWith(tunCustomDnsServer: server),
+              );
+            },
+          ),
           const SizedBox(height: 6),
           // Ручка «DNS для прокси» отсутствует не по недосмотру: в
           // Proxy-режиме xray домены не резолвит вообще, а передаёт
@@ -989,12 +971,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ).show(PortToast(title: Text('Не удалось сохранить фон: $e')));
     }
   }
-
-  String _themeModeLabel(AppThemeMode mode) => switch (mode) {
-    AppThemeMode.system => S.themeSystem,
-    AppThemeMode.light => S.themeLight,
-    AppThemeMode.dark => S.themeDark,
-  };
 
   // Русский/English — родные названия языков, не переводятся через S (см.
   // комментарий у селектора выше).

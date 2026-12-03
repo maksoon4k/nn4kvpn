@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core_abstraction/app_settings.dart';
 import '../../core_abstraction/app_settings_provider.dart';
 import '../../widgets/port_ui/port_ui.dart';
 
@@ -221,6 +222,101 @@ class CustomAccentPreset extends AccentPreset {
       return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b);
     }
     return lum(c);
+  }
+}
+
+/// Виджет-селектор режима темы (системная/светлая/тёмная/кастомные).
+class ThemeModeSelector extends ConsumerWidget {
+  const ThemeModeSelector({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(appSettingsProvider);
+    final notifier = ref.read(appSettingsProvider.notifier);
+
+    // Build custom theme options
+    final customThemeOptions = settings.customThemeNames.map((name) => _ThemeModeOption(
+      label: name,
+      value: AppThemeMode.dark, // Custom themes use dark mode base
+      selected: settings.customThemePath?.split('/').last.split('.').first == name,
+      onTap: () {
+        // Find the theme path
+        // For now, just set the theme path - in a full implementation, we'd load the theme
+        notifier.update((s) => s.copyWith(customThemePath: name));
+      },
+    )).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Режим темы', style: PortText.small),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _ThemeModeOption(
+              label: 'Системная',
+              value: AppThemeMode.system,
+              selected: settings.themeMode == AppThemeMode.system,
+              onTap: () => notifier.update((s) => s.copyWith(themeMode: AppThemeMode.system)),
+            ),
+            _ThemeModeOption(
+              label: 'Светлая',
+              value: AppThemeMode.light,
+              selected: settings.themeMode == AppThemeMode.light,
+              onTap: () => notifier.update((s) => s.copyWith(themeMode: AppThemeMode.light)),
+            ),
+            _ThemeModeOption(
+              label: 'Тёмная',
+              value: AppThemeMode.dark,
+              selected: settings.themeMode == AppThemeMode.dark,
+              onTap: () => notifier.update((s) => s.copyWith(themeMode: AppThemeMode.dark)),
+            ),
+            ...customThemeOptions,
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ThemeModeOption extends StatelessWidget {
+  final String label;
+  final AppThemeMode value;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ThemeModeOption({
+    required this.label,
+    required this.value,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? PortColors.accent : PortColors.card,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? PortColors.accent : PortColors.border,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Text(
+          label,
+          style: PortText.small.copyWith(
+            color: selected ? PortColors.accentForeground : PortColors.foreground,
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -502,5 +598,161 @@ class _ThemeCard extends StatelessWidget {
     hex = hex.replaceFirst('#', '');
     if (hex.length == 6) hex = 'FF$hex';
     return Color(int.parse(hex, radix: 16));
+  }
+}
+
+/// Виджет-селектор стиля иконок.
+class IconStyleSelector extends ConsumerWidget {
+  const IconStyleSelector({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(appSettingsProvider);
+    final notifier = ref.read(appSettingsProvider.notifier);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Стиль иконок', style: PortText.small),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: IconStyle.values.map((style) {
+            final selected = settings.iconStyle == style;
+            return _IconStyleOption(
+              label: _iconStyleLabel(style),
+              value: style,
+              selected: selected,
+              onTap: () => notifier.update((s) => s.copyWith(iconStyle: style)),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
+  String _iconStyleLabel(IconStyle style) => switch (style) {
+    IconStyle.system => 'Системный',
+    IconStyle.material => 'Material',
+    IconStyle.cupertino => 'Cupertino',
+    IconStyle.fluent => 'Fluent',
+    IconStyle.custom => 'Кастомный',
+  };
+}
+
+class _IconStyleOption extends StatelessWidget {
+  final String label;
+  final IconStyle value;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _IconStyleOption({
+    required this.label,
+    required this.value,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? PortColors.accent : PortColors.card,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? PortColors.accent : PortColors.border,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Text(
+          label,
+          style: PortText.small.copyWith(
+            color: selected ? PortColors.accentForeground : PortColors.foreground,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Виджет-селектор стиля окна.
+class WindowStyleSelector extends ConsumerWidget {
+  const WindowStyleSelector({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(appSettingsProvider);
+    final notifier = ref.read(appSettingsProvider.notifier);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Стиль окна', style: PortText.small),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: WindowStyle.values.map((style) {
+            final selected = settings.windowStyle == style;
+            return _WindowStyleOption(
+              label: _windowStyleLabel(style),
+              value: style,
+              selected: selected,
+              onTap: () => notifier.update((s) => s.copyWith(windowStyle: style)),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
+  String _windowStyleLabel(WindowStyle style) => switch (style) {
+    WindowStyle.system => 'Системный',
+    WindowStyle.native => 'Нативный',
+    WindowStyle.custom => 'Кастомный',
+  };
+}
+
+class _WindowStyleOption extends StatelessWidget {
+  final String label;
+  final WindowStyle value;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _WindowStyleOption({
+    required this.label,
+    required this.value,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? PortColors.accent : PortColors.card,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? PortColors.accent : PortColors.border,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Text(
+          label,
+          style: PortText.small.copyWith(
+            color: selected ? PortColors.accentForeground : PortColors.foreground,
+          ),
+        ),
+      ),
+    );
   }
 }

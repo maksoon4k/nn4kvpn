@@ -53,6 +53,12 @@ enum PingResultDisplay { icon, number }
 /// красный по скорости) или монохромные, в цвет основного текста.
 enum IconColorStyle { colored, mono }
 
+/// Стиль иконок приложения.
+enum IconStyle { system, material, cupertino, fluent, custom }
+
+/// Стиль окна приложения.
+enum WindowStyle { system, native, custom }
+
 /// Источник пинга — локально или через удалённый endpoint.
 /// `local` — пинг с текущей машины.
 /// `remote:<server_id>` — пинг через указанный сервер VPN (требует поддержки
@@ -152,6 +158,16 @@ class AppSettings {
   /// JSON с цветами интерфейса, см. `theme_tokens_storage.dart`).
   /// `null` — пользовательская тема не задана.
   final String? customThemePath;
+
+  /// Список имён сохранённых кастомных тем для быстрого выбора в селекторе режима темы.
+  final List<String> customThemeNames;
+
+  /// Стиль иконок приложения.
+  final IconStyle iconStyle;
+
+  /// Стиль окна приложения.
+  final WindowStyle windowStyle;
+
   final PingMode pingMode;
   final String pingTestUrl;
 
@@ -203,16 +219,23 @@ class AppSettings {
   final TunCoreType tunCoreType;
   final TunApplicationRouting tunApplicationRouting;
 
-  /// Апстрим-резолвер TUN-режима. В Proxy-режиме не используется намеренно:
-  /// там xray домены вообще не резолвит, а отдаёт их серверу, который и
-  /// резолвит на своей стороне — настройка «DNS для прокси» была бы ручкой,
-  /// которая ни на что не влияет.
-  final String tunDnsServer;
+/// Апстрим-резолвер TUN-режима. В Proxy-режиме не используется намеренно:
+/// там xray домены вообще не резолвит, а отдаёт их серверу, который и
+/// резолвит на своей стороне — настройка «DNS для прокси» была бы ручкой,
+/// которая ни на что не влияет.
+final String tunDnsServer;
 
-  /// Optional, measured backup from the same DNS provider. Empty for legacy
-  /// single-resolver settings. Both addresses continue to use verified DoT.
-  final String tunDnsSecondaryServer;
+/// Optional, measured backup from the same DNS provider. Empty for legacy
+/// single-resolver settings. Both addresses continue to use verified DoT.
+final String tunDnsSecondaryServer;
+
+/// Кастомный DNS-сервер для TUN-режима (вводится вручную, если нужно переопределить).
+/// Пустая строка — использовать автоматически определённый/системный.
+final String tunCustomDnsServer;
   final CoreLogLevel coreLogLevel;
+
+  /// Enabled protocols for the connection.
+  final List<String> enabledProtocols;
 
   /// Кастомные ссылки на `geoip.dat`/`geosite.dat` — см. ROADMAP.md, трек 20.
   /// По умолчанию — тот же апстрим, что раньше неявно ехал внутри
@@ -277,6 +300,9 @@ class AppSettings {
     this.accentPreset = 'graphite',
     this.customAccentColor = '',
     this.customThemePath,
+    this.customThemeNames = const [],
+    this.iconStyle = IconStyle.system,
+    this.windowStyle = WindowStyle.system,
     this.pingMode = PingMode.viaProxy,
     this.pingTestUrl = _defaultPingTestUrl,
     this.pingViaProxyStyle = ViaProxyPingStyle.double,
@@ -296,6 +322,8 @@ class AppSettings {
     this.tunApplicationRouting = const TunApplicationRouting(),
     this.tunDnsServer = defaultTunDnsServer,
     this.tunDnsSecondaryServer = '',
+    this.tunCustomDnsServer = '',
+    this.enabledProtocols = const ['vless', 'hysteria2', 'grpc', 'xhttp'],
     this.coreLogLevel = CoreLogLevel.warn,
     this.geoipUrl = defaultGeoipUrl,
     this.geositeUrl = defaultGeositeUrl,
@@ -330,6 +358,17 @@ class AppSettings {
     accentPreset: json['accentPreset'] as String? ?? 'graphite',
     customAccentColor: json['customAccentColor'] as String? ?? '',
     customThemePath: json['customThemePath'] as String?,
+    customThemeNames: (json['customThemeNames'] as List?)?.cast<String>() ?? [],
+    iconStyle: _enumFromJson(
+      IconStyle.values,
+      json['iconStyle'],
+      IconStyle.system,
+    ),
+    windowStyle: _enumFromJson(
+      WindowStyle.values,
+      json['windowStyle'],
+      WindowStyle.system,
+    ),
     pingMode: _enumFromJson(
       PingMode.values,
       json['pingMode'],
@@ -448,6 +487,8 @@ class AppSettings {
     'tunDnsServer': tunDnsServer,
     if (tunDnsSecondaryServer.isNotEmpty)
       'tunDnsSecondaryServer': tunDnsSecondaryServer,
+    if (tunCustomDnsServer.isNotEmpty)
+      'tunCustomDnsServer': tunCustomDnsServer,
     'coreLogLevel': coreLogLevel.name,
     'geoipUrl': geoipUrl,
     'geositeUrl': geositeUrl,
@@ -464,6 +505,10 @@ class AppSettings {
     'autoInstallUpdateOrigin': defaultUpdateRepository,
     'youtubeInApp': youtubeInApp,
     'enableEasterEggs': enableEasterEggs,
+    'customThemeNames': customThemeNames,
+    'iconStyle': iconStyle.name,
+    'windowStyle': windowStyle.name,
+    'enabledProtocols': enabledProtocols,
   };
 
   AppSettings copyWith({
@@ -473,6 +518,9 @@ class AppSettings {
     String? accentPreset,
     String? customAccentColor,
     String? customThemePath,
+    List<String>? customThemeNames,
+    IconStyle? iconStyle,
+    WindowStyle? windowStyle,
     PingMode? pingMode,
     String? pingTestUrl,
     ViaProxyPingStyle? pingViaProxyStyle,
@@ -492,6 +540,8 @@ class AppSettings {
     TunApplicationRouting? tunApplicationRouting,
     String? tunDnsServer,
     String? tunDnsSecondaryServer,
+    String? tunCustomDnsServer,
+    List<String>? enabledProtocols,
     CoreLogLevel? coreLogLevel,
     String? geoipUrl,
     String? geositeUrl,
@@ -516,6 +566,9 @@ class AppSettings {
       accentPreset: accentPreset ?? this.accentPreset,
       customAccentColor: customAccentColor ?? this.customAccentColor,
       customThemePath: customThemePath ?? this.customThemePath,
+      customThemeNames: customThemeNames ?? this.customThemeNames,
+      iconStyle: iconStyle ?? this.iconStyle,
+      windowStyle: windowStyle ?? this.windowStyle,
       pingMode: pingMode ?? this.pingMode,
       pingTestUrl: pingTestUrl ?? this.pingTestUrl,
       pingViaProxyStyle: pingViaProxyStyle ?? this.pingViaProxyStyle,
@@ -541,6 +594,8 @@ class AppSettings {
           (tunDnsServer != null && tunDnsServer != this.tunDnsServer
               ? ''
               : this.tunDnsSecondaryServer),
+      tunCustomDnsServer: tunCustomDnsServer ?? this.tunCustomDnsServer,
+      enabledProtocols: enabledProtocols ?? this.enabledProtocols,
       coreLogLevel: coreLogLevel ?? this.coreLogLevel,
       geoipUrl: geoipUrl ?? this.geoipUrl,
       geositeUrl: geositeUrl ?? this.geositeUrl,

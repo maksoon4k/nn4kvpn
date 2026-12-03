@@ -148,6 +148,7 @@ Map<String, dynamic> _streamSettings(VlessConfig server) {
   final network = switch (server.network) {
     VlessNetwork.tcp => 'tcp',
     VlessNetwork.xhttp => 'xhttp',
+    VlessNetwork.grpc => 'grpc',
   };
 
   final settings = <String, dynamic>{'network': network};
@@ -158,6 +159,13 @@ Map<String, dynamic> _streamSettings(VlessConfig server) {
       if (server.xhttpPath != null) 'path': server.xhttpPath,
       if (server.xhttpHost != null) 'host': server.xhttpHost,
       'mode': server.xhttpMode ?? 'auto',
+    };
+  }
+
+  if (server.network == VlessNetwork.grpc) {
+    settings['grpcSettings'] = {
+      if (server.grpcServiceName != null) 'serviceName': server.grpcServiceName,
+      if (server.grpcAuthority != null) 'authority': server.grpcAuthority,
     };
   }
 

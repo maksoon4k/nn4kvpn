@@ -60,6 +60,7 @@ String _vlessVariantLabel(VlessConfig config) {
   final network = switch (config.network) {
     VlessNetwork.tcp => 'TCP',
     VlessNetwork.xhttp => 'XHTTP',
+    VlessNetwork.grpc => 'gRPC',
   };
   final security = switch (config.security) {
     VlessSecurity.none => null,

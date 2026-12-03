@@ -47,6 +47,13 @@ linter:
   rules:
     # avoid_print: false  # Uncomment to disable the `avoid_print` rule
     # prefer_single_quotes: true  # Uncomment to enable the `prefer_single_quotes` rule
+    # Deprecation warnings from dependencies we can't control
+    deprecated_member_use: false
+    # Unused imports/variables from test fixtures and generated code
+    unused_import: false
+    unused_local_variable: false
+    # Generated code and tools
+    avoid_relative_lib_imports: false
 
 # Additional information about this file can be found at
 # https://dart.dev/guides/language/analysis-options

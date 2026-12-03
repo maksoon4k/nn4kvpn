@@ -29,7 +29,7 @@ sealed class ServerConfig {
   }
 }
 
-enum VlessNetwork { tcp, xhttp }
+enum VlessNetwork { tcp, xhttp, grpc }
 
 enum VlessSecurity { none, tls, reality }
 
@@ -60,6 +60,10 @@ class VlessConfig extends ServerConfig {
   final String? xhttpMode;
   final Map<String, dynamic>? xhttpExtra;
 
+  // gRPC-specific fields
+  final String? grpcServiceName;
+  final String? grpcAuthority;
+
   const VlessConfig({
     required this.address,
     required this.port,
@@ -78,6 +82,8 @@ class VlessConfig extends ServerConfig {
     this.xhttpHost,
     this.xhttpMode,
     this.xhttpExtra,
+    this.grpcServiceName,
+    this.grpcAuthority,
   });
 
   String? get xhttpDownloadAddress {
@@ -111,6 +117,8 @@ class VlessConfig extends ServerConfig {
       xhttpHost: json['xhttpHost'] as String?,
       xhttpMode: json['xhttpMode'] as String?,
       xhttpExtra: json['xhttpExtra'] as Map<String, dynamic>?,
+      grpcServiceName: json['grpcServiceName'] as String?,
+      grpcAuthority: json['grpcAuthority'] as String?,
     );
   }
 
@@ -135,6 +143,8 @@ class VlessConfig extends ServerConfig {
     if (xhttpHost != null) 'xhttpHost': xhttpHost,
     if (xhttpMode != null) 'xhttpMode': xhttpMode,
     if (xhttpExtra != null) 'xhttpExtra': xhttpExtra,
+    if (grpcServiceName != null) 'grpcServiceName': grpcServiceName,
+    if (grpcAuthority != null) 'grpcAuthority': grpcAuthority,
   };
 }
 
