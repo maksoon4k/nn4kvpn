@@ -53,9 +53,6 @@ class _YoutubeToolState extends ConsumerState<YoutubeTool> {
   @override
   void initState() {
     super.initState();
-    final settings = ref.read(appSettingsProvider);
-    final inApp = settings.youtubeInApp;
-
     _webViewController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
