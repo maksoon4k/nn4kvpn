@@ -31,6 +31,7 @@ import 'about_info.dart';
 import 'background_selection.dart';
 import 'custom_video_storage.dart';
 import 'custom_image_storage.dart';
+import 'theme_customization.dart';
 import 'tun_application_routing_section.dart';
 
 const _uuid = Uuid();
@@ -434,6 +435,28 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               'Картинка заполнит фон и аккуратно подрежется по краям при изменении окна.',
               style: PortText.muted,
             ),
+            const SizedBox(height: 24),
+            _SettingRow(
+              label: 'YouTube внутри приложения',
+              child: PortSwitch(
+                value: settings.youtubeInApp,
+                onChanged: (value) =>
+                    notifier.update((s) => s.copyWith(youtubeInApp: value)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _SettingRow(
+              label: 'Пасхалки и экспериментальные фичи',
+              child: PortSwitch(
+                value: settings.enableEasterEggs,
+                onChanged: (value) =>
+                    notifier.update((s) => s.copyWith(enableEasterEggs: value)),
+              ),
+            ),
+            const SizedBox(height: 24),
+            const AccentPresetSelector(),
+            const SizedBox(height: 24),
+            const CustomThemeManager(),
           ],
         ],
       ),
@@ -453,6 +476,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 PortSelectOption(
                   value: PingMode.viaProxy,
                   child: Text(S.throughProxy),
+                ),
+                const PortSelectOption(
+                  value: PingMode.viaProxyHead,
+                  child: Text('Through Proxy (HEAD)'),
                 ),
                 const PortSelectOption(value: PingMode.tcp, child: Text('TCP')),
                 const PortSelectOption(
@@ -481,6 +508,42 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               );
             },
           ),
+          const SizedBox(height: 12),
+          _SettingRow(
+            label: 'Источник пинга',
+            child: PortSelect<PingSource>(
+              initialValue: settings.pingSource,
+              onChanged: (value) {
+                if (value != null) {
+                  notifier.update((s) => s.copyWith(pingSource: value));
+                }
+              },
+              options: const [
+                PortSelectOption(
+                  value: PingSource.local,
+                  child: Text('Локально (с этой машины)'),
+                ),
+                PortSelectOption(
+                  value: PingSource.remote,
+                  child: Text('Через удалённый сервер'),
+                ),
+              ],
+              selectedOptionBuilder: (context, value) =>
+                  Text(value == PingSource.local ? 'Локально' : 'Удалённый'),
+            ),
+          ),
+          if (settings.pingSource == PingSource.remote) ...[
+            const SizedBox(height: 12),
+            Text('ID сервера для удалённого пинга', style: PortText.small),
+            const SizedBox(height: 6),
+            PortInput(
+              initialValue: settings.pingRemoteServerId,
+              placeholder: 'ID сервера из списка (например, nl-1)',
+              onSubmitted: (value) {
+                notifier.update((s) => s.copyWith(pingRemoteServerId: value.trim()));
+              },
+            ),
+          ],
           const SizedBox(height: 12),
           PortSwitch(
             value: settings.pingAllOnStartup,
@@ -953,6 +1016,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   String _pingModeLabel(PingMode mode) => switch (mode) {
     PingMode.viaProxy => S.throughProxy,
+    PingMode.viaProxyHead => 'Through Proxy (HEAD)',
     PingMode.tcp => 'TCP',
     PingMode.icmp => 'ICMP',
   };

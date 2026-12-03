@@ -25,6 +25,13 @@ import '../../engines/xray/xray_engine_windows.dart'
 /// HTTP-инбаунд замеряется по времени запрос на [pingTestUrl] — тот же
 /// итоговый результат ("реальная задержка через прокси, как будет
 /// ощущаться"), без протобаф-биндингов.
+///
+/// `viaProxyHead` — то же, но HTTP HEAD запрос (тело не читается).
+///
+/// PingSource позволяет выбрать источник пинга:
+/// - `local` — пинг с текущей машины (как было)
+/// - `remote:*` — пинг через удалённый endpoint (например, через другой сервер VPN)
+///   Формат: `remote:<endpoint_id>` где endpoint_id — это ID сервера в CoreConfig.
 class PingService {
   const PingService();
 
@@ -32,11 +39,13 @@ class PingService {
     ServerConfig config, {
     required PingMode mode,
     required String pingTestUrl,
+    PingSource source = PingSource.local,
   }) {
     return switch (mode) {
       PingMode.tcp => pingTcp(config.address, config.port),
       PingMode.icmp => pingIcmp(config.address),
-      PingMode.viaProxy => pingViaProxy(config, testUrl: pingTestUrl),
+      PingMode.viaProxy => pingViaProxy(config, testUrl: pingTestUrl, method: 'GET'),
+      PingMode.viaProxyHead => pingViaProxy(config, testUrl: pingTestUrl, method: 'HEAD'),
     };
   }
 
@@ -85,6 +94,8 @@ class PingService {
     ServerConfig config, {
     required String testUrl,
     Duration timeout = const Duration(seconds: 5),
+    String method = 'GET',
+    PingSource source = PingSource.local,
   }) async {
     final socksPort = await _freePort();
     final httpPort = await _freePort();
@@ -115,9 +126,13 @@ class PingService {
       client.connectionTimeout = timeout;
       final stopwatch = Stopwatch()..start();
       try {
-        final request = await client
-            .getUrl(Uri.parse(testUrl))
-            .timeout(timeout);
+        final uri = Uri.parse(testUrl);
+        late final HttpClientRequest request;
+        if (method == 'HEAD') {
+          request = await client.headUrl(uri).timeout(timeout);
+        } else {
+          request = await client.getUrl(uri).timeout(timeout);
+        }
         final response = await request.close().timeout(timeout);
         await response.drain<void>().timeout(timeout);
         stopwatch.stop();

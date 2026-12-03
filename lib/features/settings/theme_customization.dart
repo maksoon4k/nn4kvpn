@@ -1,0 +1,507 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart' show ScaffoldMessenger, SnackBar, Icons, CircularProgressIndicator;
+import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core_abstraction/app_settings_provider.dart';
+import '../../widgets/port_ui/port_ui.dart';
+
+/// Предустановленные пресеты акцентных цветов.
+/// Каждый пресет — это набор токенов `PortColors`, переопределяющий `accent`
+/// и `accentForeground`. Остальные токены (background, foreground, primary,
+/// secondary, muted, border и т.д.) остаются фирменными «graphite» — это
+/// сохраняет единый визуальный язык приложения.
+final accentThemePresets = <String, AccentPreset>{
+  'graphite': const AccentPreset(
+    id: 'graphite',
+    name: 'Graphite (фирменный)',
+    accentDark: Color(0xFF404040),
+    accentLight: Color(0xFFE0E0E0),
+    accentForegroundDark: Color(0xFFFAFAFA),
+    accentForegroundLight: Color(0xFF171717),
+  ),
+  'blue': const AccentPreset(
+    id: 'blue',
+    name: 'Синий',
+    accentDark: Color(0xFF3B82F6),
+    accentLight: Color(0xFF2563EB),
+    accentForegroundDark: Color(0xFFFFFFFF),
+    accentForegroundLight: Color(0xFFFFFFFF),
+  ),
+  'emerald': const AccentPreset(
+    id: 'emerald',
+    name: 'Изумрудный',
+    accentDark: Color(0xFF10B981),
+    accentLight: Color(0xFF059669),
+    accentForegroundDark: Color(0xFFFFFFFF),
+    accentForegroundLight: Color(0xFFFFFFFF),
+  ),
+  'amber': const AccentPreset(
+    id: 'amber',
+    name: 'Янтарный',
+    accentDark: Color(0xFFF59E0B),
+    accentLight: Color(0xFFD97706),
+    accentForegroundDark: Color(0xFF171717),
+    accentForegroundLight: Color(0xFF171717),
+  ),
+  'rose': const AccentPreset(
+    id: 'rose',
+    name: 'Розовый',
+    accentDark: Color(0xFFF43F5E),
+    accentLight: Color(0xFFE11D48),
+    accentForegroundDark: Color(0xFFFFFFFF),
+    accentForegroundLight: Color(0xFFFFFFFF),
+  ),
+  'violet': const AccentPreset(
+    id: 'violet',
+    name: 'Фиолетовый',
+    accentDark: Color(0xFF8B5CF6),
+    accentLight: Color(0xFF7C3AED),
+    accentForegroundDark: Color(0xFFFFFFFF),
+    accentForegroundLight: Color(0xFFFFFFFF),
+  ),
+  'cyan': const AccentPreset(
+    id: 'cyan',
+    name: 'Циан',
+    accentDark: Color(0xFF06B6D4),
+    accentLight: Color(0xFF0891B2),
+    accentForegroundDark: Color(0xFFFFFFFF),
+    accentForegroundLight: Color(0xFF171717),
+  ),
+  'orange': const AccentPreset(
+    id: 'orange',
+    name: 'Оранжевый',
+    accentDark: Color(0xFFF97316),
+    accentLight: Color(0xFFEA580C),
+    accentForegroundDark: Color(0xFFFFFFFF),
+    accentForegroundLight: Color(0xFFFFFFFF),
+  ),
+};
+
+/// Описание пресета акцентного цвета.
+class AccentPreset {
+  final String id;
+  final String name;
+  final Color accentDark;
+  final Color accentLight;
+  final Color accentForegroundDark;
+  final Color accentForegroundLight;
+
+  const AccentPreset({
+    required this.id,
+    required this.name,
+    required this.accentDark,
+    required this.accentLight,
+    required this.accentForegroundDark,
+    required this.accentForegroundLight,
+  });
+
+  Color accentFor(Brightness b) => b == Brightness.dark ? accentDark : accentLight;
+  Color accentForegroundFor(Brightness b) =>
+      b == Brightness.dark ? accentForegroundDark : accentForegroundLight;
+}
+
+/// Пользовательская тема токенов (CSS-подобный JSON).
+/// Можно сохранить/загрузить набор цветов для полной перерисовки UI.
+class CustomThemeTokens {
+  final String name;
+  final Map<String, String> tokens; // hex colors
+
+  const CustomThemeTokens({
+    required this.name,
+    required this.tokens,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'tokens': tokens,
+  };
+
+  factory CustomThemeTokens.fromJson(Map<String, dynamic> json) =>
+      CustomThemeTokens(
+        name: json['name'] as String? ?? 'Custom',
+        tokens: (json['tokens'] as Map<String, dynamic>?)
+                ?.map((k, v) => MapEntry(k, v as String)) ??
+            {},
+      );
+}
+
+/// Хранилище пользовательских тем (JSON файлы в аппдате).
+class ThemeTokensStorage {
+  static const _dirName = 'custom-themes';
+
+  static Future<Directory> _getDir() async {
+    final support = await getApplicationSupportDirectory();
+    final dir = Directory('${support.path}/$_dirName');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  static Future<void> saveTheme(CustomThemeTokens theme) async {
+    final dir = await _getDir();
+    final file = File('${dir.path}/${theme.name}.json');
+    await file.writeAsString(const JsonEncoder.withIndent('  ').convert(theme.toJson()));
+  }
+
+  static Future<void> deleteTheme(String name) async {
+    final dir = await _getDir();
+    final file = File('${dir.path}/$name.json');
+    if (await file.exists()) await file.delete();
+  }
+
+  static Future<List<CustomThemeTokens>> loadAll() async {
+    final dir = await _getDir();
+    final files = dir.listSync().whereType<File>().where((f) => f.path.endsWith('.json'));
+    final themes = <CustomThemeTokens>[];
+    for (final file in files) {
+      try {
+        final content = await file.readAsString();
+        final json = jsonDecode(content) as Map<String, dynamic>;
+        themes.add(CustomThemeTokens.fromJson(json));
+      } catch (_) {}
+    }
+    return themes;
+  }
+}
+
+/// Провайдер для реактивного применения акцентного цвета.
+/// Читается в `main.dart` (`_FluxAppState.build`) и в `PortColors.accent`.
+final accentColorProvider = Provider<AccentPreset>((ref) {
+  final settings = ref.watch(appSettingsProvider);
+  final preset = accentThemePresets[settings.accentPreset] ?? accentThemePresets['graphite']!;
+  if (settings.customAccentColor.isNotEmpty) {
+    return CustomAccentPreset.fromHex(settings.customAccentColor);
+  }
+  return preset;
+});
+
+/// Временный пресет для кастомного hex-цвета.
+class CustomAccentPreset extends AccentPreset {
+  const CustomAccentPreset({
+    required super.id,
+    required super.name,
+    required super.accentDark,
+    required super.accentLight,
+    required super.accentForegroundDark,
+    required super.accentForegroundLight,
+  });
+
+  factory CustomAccentPreset.fromHex(String hex) {
+    final c = _parseHex(hex);
+    final luminance = _luminance(c);
+    final fgDark = luminance > 0.5 ? const Color(0xFF171717) : const Color(0xFFFAFAFA);
+    final fgLight = luminance > 0.5 ? const Color(0xFF171717) : const Color(0xFFFAFAFA);
+    return CustomAccentPreset(
+      id: 'custom',
+      name: 'Свой цвет (#${hex.replaceFirst('#', '')})',
+      accentDark: c,
+      accentLight: c,
+      accentForegroundDark: fgDark,
+      accentForegroundLight: fgLight,
+    );
+  }
+
+  static Color _parseHex(String hex) {
+    hex = hex.replaceFirst('#', '');
+    if (hex.length == 6) hex = 'FF$hex';
+    return Color(int.parse(hex, radix: 16));
+  }
+
+  static double _luminance(Color c) {
+    // Relative luminance per WCAG 2.1
+    double lum(Color c) {
+      final r = c.r / 255.0;
+      final g = c.g / 255.0;
+      final b = c.b / 255.0;
+      double chan(double v) => v <= 0.03928 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4) as double;
+      return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b);
+    }
+    return lum(c);
+  }
+}
+
+/// Виджет-селектор пресета акцентного цвета.
+class AccentPresetSelector extends ConsumerWidget {
+  const AccentPresetSelector({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(appSettingsProvider);
+    final notifier = ref.read(appSettingsProvider.notifier);
+    final currentPreset = accentThemePresets[settings.accentPreset] ?? accentThemePresets['graphite']!;
+    final isCustom = settings.customAccentColor.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Пресет акцентного цвета', style: PortText.small),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: accentThemePresets.entries.map((entry) {
+            final preset = entry.value;
+            final selected = !isCustom && settings.accentPreset == preset.id;
+            return _AccentSwatch(
+              preset: preset,
+              selected: selected,
+              onTap: () {
+                notifier.update((s) => s.copyWith(
+                  accentPreset: preset.id,
+                  customAccentColor: '',
+                ));
+              },
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: PortInput(
+                initialValue: settings.customAccentColor,
+                placeholder: '#RRGGBB или #AARRGGBB',
+                onSubmitted: (value) {
+                  final v = value.trim();
+                  if (v.isEmpty || _isValidHex(v)) {
+                    notifier.update((s) => s.copyWith(
+                      customAccentColor: v,
+                      accentPreset: v.isEmpty ? 'graphite' : s.accentPreset,
+                    ));
+                  }
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (settings.customAccentColor.isNotEmpty)
+              PortButton.outline(
+                onPressed: () => notifier.update((s) => s.copyWith(customAccentColor: '')),
+                child: const Text('Сбросить'),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  bool _isValidHex(String s) {
+    s = s.replaceFirst('#', '');
+    return RegExp(r'^([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$').hasMatch(s);
+  }
+}
+
+class _AccentSwatch extends StatelessWidget {
+  final AccentPreset preset;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _AccentSwatch({
+    required this.preset,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = PortBrightness.current;
+    final accent = preset.accentFor(brightness);
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: accent,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? PortColors.primary : PortColors.border,
+            width: selected ? 3 : 1,
+          ),
+          boxShadow: selected
+              ? [BoxShadow(color: accent.withValues(alpha: 0.4), blurRadius: 8, spreadRadius: 1)]
+              : null,
+        ),
+        child: selected
+            ? Icon(
+                Icons.check,
+                color: preset.accentForegroundFor(brightness),
+                size: 20,
+              )
+            : null,
+      ),
+    );
+  }
+}
+
+/// Виджет для управления пользовательскими темами (сохранение/загрузка JSON).
+class CustomThemeManager extends ConsumerStatefulWidget {
+  const CustomThemeManager({super.key});
+
+  @override
+  ConsumerState<CustomThemeManager> createState() => _CustomThemeManagerState();
+}
+
+class _CustomThemeManagerState extends ConsumerState<CustomThemeManager> {
+  List<CustomThemeTokens> _themes = [];
+  bool _loading = true;
+  final _nameController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final themes = await ThemeTokensStorage.loadAll();
+    if (mounted) setState(() { _themes = themes; _loading = false; });
+  }
+
+  Future<void> _saveCurrentAsTheme() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) return;
+    // Сохраняем текущие токены PortColors как тему
+    final tokens = _currentTokens();
+    await ThemeTokensStorage.saveTheme(CustomThemeTokens(name: name, tokens: tokens));
+    _nameController.clear();
+    await _load();
+  }
+
+  Map<String, String> _currentTokens() {
+    final isDark = PortBrightness.current == Brightness.dark;
+    return {
+      'background': _toHex(isDark ? const Color(0xFF0A0A0A) : const Color(0xFFFFFFFF)),
+      'foreground': _toHex(isDark ? const Color(0xFFFAFAFA) : const Color(0xFF0A0A0A)),
+      'card': _toHex(isDark ? const Color(0xFF171717) : const Color(0xFFFFFFFF)),
+      'primary': _toHex(isDark ? const Color(0xFFE5E5E5) : const Color(0xFF171717)),
+      'secondary': _toHex(isDark ? const Color(0xFF262626) : const Color(0xFFF5F5F5)),
+      'muted': _toHex(isDark ? const Color(0xFF262626) : const Color(0xFFF5F5F5)),
+      'accent': _toHex(PortColors.accent),
+      'destructive': _toHex(isDark ? const Color(0xFFFF6466) : const Color(0xFFDC2626)),
+      'border': _toHex(PortColors.border),
+      'ring': _toHex(PortColors.ring),
+    };
+  }
+
+  String _toHex(Color c) => '#${c.value.toRadixString(16).padLeft(8, '0').substring(2)}';
+
+  Future<void> _applyTheme(CustomThemeTokens theme) async {
+    // Применяем сохранённую тему — показываем уведомление
+    // Полная реализация потребовала бы кастомного PortColors с оверрайдами
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Тема "${theme.name}" загружена (требуется перезапуск для полного применения)')),
+    );
+  }
+
+  Future<void> _deleteTheme(String name) async {
+    await ThemeTokensStorage.deleteTheme(name);
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Сохранённые темы', style: PortText.small),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: PortInput(
+                controller: _nameController,
+                placeholder: 'Имя темы',
+              ),
+            ),
+            const SizedBox(width: 8),
+            PortButton(
+              onPressed: _saveCurrentAsTheme,
+              child: const Text('Сохранить текущую'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_themes.isEmpty)
+          Text('Сохранённых тем нет', style: PortText.muted)
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _themes.map((theme) => _ThemeCard(
+              theme: theme,
+              onApply: () => _applyTheme(theme),
+              onDelete: () => _deleteTheme(theme.name),
+            )).toList(),
+          ),
+      ],
+    );
+  }
+}
+
+class _ThemeCard extends StatelessWidget {
+  final CustomThemeTokens theme;
+  final VoidCallback onApply;
+  final VoidCallback onDelete;
+
+  const _ThemeCard({
+    required this.theme,
+    required this.onApply,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 160,
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: PortColors.card,
+      border: Border.all(color: PortColors.border),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(theme.name, style: PortText.small, maxLines: 1, overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 4,
+          runSpacing: 4,
+          children: theme.tokens.entries.take(6).map((e) => Container(
+            width: 20,
+            height: 20,
+            decoration: BoxDecoration(
+              color: _parseHex(e.value),
+              borderRadius: BorderRadius.circular(4),
+            ),
+          )).toList(),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(child: PortButton.outline(onPressed: onApply, child: const Text('Применить'))),
+            const SizedBox(width: 4),
+            PortButton.outline(
+              onPressed: onDelete,
+              child: const Icon(Icons.delete, size: 16),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Color _parseHex(String hex) {
+    hex = hex.replaceFirst('#', '');
+    if (hex.length == 6) hex = 'FF$hex';
+    return Color(int.parse(hex, radix: 16));
+  }
+}

@@ -65,6 +65,11 @@ class ConnectionController extends Notifier<ConnectionUiState> {
   // выставленное уже более новым.
   int _generation = 0;
 
+  /// True когда приложение в процессе выключения (`prepareForExit` вызван
+  /// и не отменён через `cancelExit`). Используется для подавления
+  /// уведомления "Отключено" при штатном выходе.
+  bool get isShuttingDown => _shuttingDown;
+
   @override
   ConnectionUiState build() {
     ref.onDispose(() => _statusSub?.cancel());

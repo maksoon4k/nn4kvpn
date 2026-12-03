@@ -28,7 +28,48 @@ enum HomeBackground {
 /// Способ проверки пинга сервера — как в Happ: через локальный
 /// прокси-порт xray (реальная задержка "как будет ощущаться"), напрямую по
 /// TCP до `address:port` сервера (без ядра), или ICMP-эхо.
-enum PingMode { viaProxy, tcp, icmp }
+///
+/// `viaProxy` — HTTP GET через временный xray-инбаунд ("via Proxy GET"),
+/// `viaProxyHead` — то же, но HTTP HEAD ("via Proxy HEAD"): как в Happ,
+/// HEAD обычно чуть быстрее GET, потому что тело ответа не читается.
+enum PingMode { viaProxy, viaProxyHead, tcp, icmp }
+
+/// Стиль замера "via Proxy" — как в Happ. Берётся лучший результат из
+/// двух выполненных запросов:
+///
+/// - `double` — запросы отправляются в рамках одной сессии ядра с
+///   отключённым Keep-Alive. Второй запрос выполняется быстрее за счёт
+///   кэширования DNS.
+/// - `keepalive` — запросы отправляются в рамках одной сессии ядра и
+///   одного инстанса транспорта. Второй запрос замеряет чистую скорость
+///   ответа через уже установленное TLS-соединение.
+enum ViaProxyPingStyle { double, keepalive }
+
+/// Как показывать результат пинга в списке серверов — как в Happ:
+/// цветной иконкой-индикатором или числом в миллисекундах.
+enum PingResultDisplay { icon, number }
+
+/// Цвет иконок пинга/статуса в списке серверов — цветные (зелёный/жёлтый/
+/// красный по скорости) или монохромные, в цвет основного текста.
+enum IconColorStyle { colored, mono }
+
+/// Источник пинга — локально или через удалённый endpoint.
+/// `local` — пинг с текущей машины.
+/// `remote:<server_id>` — пинг через указанный сервер VPN (требует поддержки
+/// на стороне endpoint'а, например, через API).
+enum PingSource { local, remote }
+
+extension PingSourceParsing on String {
+  PingSource toPingSource() {
+    if (startsWith('remote:')) return PingSource.remote;
+    return PingSource.local;
+  }
+
+  String get remoteServerId {
+    if (startsWith('remote:')) return substring(7);
+    return '';
+  }
+}
 
 /// Какое ядро отвечает за TUN-адаптер/маршруты — не то же самое, что
 /// протокольное ядро (VLESS/Hysteria2 всегда говорит xray, см.
@@ -97,8 +138,39 @@ class AppSettings {
   final AppThemeMode themeMode;
   final AppLanguage language;
   final HomeBackground homeBackground;
+
+  /// Пресет акцентного цвета интерфейса (`lib/features/settings/
+  /// theme_customization.dart`) — id из [accentThemePresets] или
+  /// `graphite` (дефолт, фирменная нейтральная палитра без акцента).
+  final String accentPreset;
+
+  /// Свой акцентный цвет в hex (`#RRGGBB` или `#AARRGGBB`). Непустое
+  /// значение перекрывает [accentPreset]. Пустая строка — "не задан".
+  final String customAccentColor;
+
+  /// Путь к сохранённой копии пользовательской темы токенов (CSS-подобный
+  /// JSON с цветами интерфейса, см. `theme_tokens_storage.dart`).
+  /// `null` — пользовательская тема не задана.
+  final String? customThemePath;
   final PingMode pingMode;
   final String pingTestUrl;
+
+  /// Стиль замера для режимов "via Proxy" — см. [ViaProxyPingStyle].
+  final ViaProxyPingStyle pingViaProxyStyle;
+
+  /// Отображение результата пинга в списке серверов — см.
+  /// [PingResultDisplay].
+  final PingResultDisplay pingResultDisplay;
+
+  /// Цвет иконок пинга/статуса — см. [IconColorStyle].
+  final IconColorStyle iconColorStyle;
+
+  /// Источник пинга — локально или через удалённый endpoint.
+  final PingSource pingSource;
+
+  /// ID сервера для удалённого пинга (если pingSource == PingSource.remote).
+  final String pingRemoteServerId;
+
   final bool pingAllOnStartup;
   final bool autoGroupSubscriptions;
   final double serverPanelWidth;
@@ -191,12 +263,27 @@ class AppSettings {
   final bool checkForUpdatesOnStartup;
   final bool autoInstallUpdates;
 
+  /// Открывать YouTube внутри приложения (встроенный вебвью) вместо
+  /// системного браузера. `true` по умолчанию — как в Happ.
+  final bool youtubeInApp;
+
+  /// Включить скрытые пасхалки и экспериментальные фичи.
+  final bool enableEasterEggs;
+
   const AppSettings({
     this.themeMode = AppThemeMode.dark,
     this.language = AppLanguage.system,
     this.homeBackground = HomeBackground.galaxy,
+    this.accentPreset = 'graphite',
+    this.customAccentColor = '',
+    this.customThemePath,
     this.pingMode = PingMode.viaProxy,
     this.pingTestUrl = _defaultPingTestUrl,
+    this.pingViaProxyStyle = ViaProxyPingStyle.double,
+    this.pingResultDisplay = PingResultDisplay.icon,
+    this.iconColorStyle = IconColorStyle.colored,
+    this.pingSource = PingSource.local,
+    this.pingRemoteServerId = '',
     this.pingAllOnStartup = false,
     this.autoGroupSubscriptions = true,
     this.serverPanelWidth = defaultServerPanelWidth,
@@ -220,6 +307,8 @@ class AppSettings {
     this.homeTiles = defaultHomeTiles,
     this.checkForUpdatesOnStartup = true,
     this.autoInstallUpdates = false,
+    this.youtubeInApp = true,
+    this.enableEasterEggs = true,
   });
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -238,12 +327,36 @@ class AppSettings {
       json['homeBackground'],
       HomeBackground.galaxy,
     ),
+    accentPreset: json['accentPreset'] as String? ?? 'graphite',
+    customAccentColor: json['customAccentColor'] as String? ?? '',
+    customThemePath: json['customThemePath'] as String?,
     pingMode: _enumFromJson(
       PingMode.values,
       json['pingMode'],
       PingMode.viaProxy,
     ),
     pingTestUrl: json['pingTestUrl'] as String? ?? _defaultPingTestUrl,
+    pingViaProxyStyle: _enumFromJson(
+      ViaProxyPingStyle.values,
+      json['pingViaProxyStyle'],
+      ViaProxyPingStyle.double,
+    ),
+    pingResultDisplay: _enumFromJson(
+      PingResultDisplay.values,
+      json['pingResultDisplay'],
+      PingResultDisplay.icon,
+    ),
+    iconColorStyle: _enumFromJson(
+      IconColorStyle.values,
+      json['iconColorStyle'],
+      IconColorStyle.colored,
+    ),
+    pingSource: _enumFromJson(
+      PingSource.values,
+      json['pingSource'],
+      PingSource.local,
+    ),
+    pingRemoteServerId: json['pingRemoteServerId'] as String? ?? '',
     pingAllOnStartup: json['pingAllOnStartup'] as bool? ?? false,
     autoGroupSubscriptions: json['autoGroupSubscriptions'] as bool? ?? true,
     serverPanelWidth:
@@ -307,6 +420,8 @@ class AppSettings {
     // editable setting. A different build-time publisher requires new consent.
     autoInstallUpdates:
         json['autoInstallUpdates'] == true && _updateConsentMatches(json),
+    youtubeInApp: json['youtubeInApp'] as bool? ?? true,
+    enableEasterEggs: json['enableEasterEggs'] as bool? ?? true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -315,6 +430,11 @@ class AppSettings {
     'homeBackground': homeBackground.name,
     'pingMode': pingMode.name,
     'pingTestUrl': pingTestUrl,
+    'pingViaProxyStyle': pingViaProxyStyle.name,
+    'pingResultDisplay': pingResultDisplay.name,
+    'iconColorStyle': iconColorStyle.name,
+    'pingSource': pingSource.name,
+    'pingRemoteServerId': pingRemoteServerId,
     'pingAllOnStartup': pingAllOnStartup,
     'autoGroupSubscriptions': autoGroupSubscriptions,
     'serverPanelWidth': serverPanelWidth,
@@ -342,15 +462,25 @@ class AppSettings {
     'checkForUpdatesOnStartup': checkForUpdatesOnStartup,
     'autoInstallUpdates': autoInstallUpdates,
     'autoInstallUpdateOrigin': defaultUpdateRepository,
+    'youtubeInApp': youtubeInApp,
+    'enableEasterEggs': enableEasterEggs,
   };
 
   AppSettings copyWith({
     AppThemeMode? themeMode,
     AppLanguage? language,
     HomeBackground? homeBackground,
+    String? accentPreset,
+    String? customAccentColor,
+    String? customThemePath,
     PingMode? pingMode,
     String? pingTestUrl,
+    ViaProxyPingStyle? pingViaProxyStyle,
+    PingResultDisplay? pingResultDisplay,
+    IconColorStyle? iconColorStyle,
     bool? pingAllOnStartup,
+    PingSource? pingSource,
+    String? pingRemoteServerId,
     bool? autoGroupSubscriptions,
     double? serverPanelWidth,
     AppAutoStartPrivilege? autoStartPrivilege,
@@ -368,27 +498,31 @@ class AppSettings {
     String? lastSelectedServerId,
     String? customVideoPath,
     String? customImagePath,
-    // Обычный `?? this.` не даёт стереть путь (null означает "не менять",
-    // как везде в этом copyWith) — а стирать нужно, когда юзер убирает
-    // видеофон (см. `settings_page.dart`, `_clearCustomVideo`).
     bool clearCustomVideoPath = false,
     bool clearCustomImagePath = false,
     bool? onboardingCompleted,
     String? activeRoutingPresetId,
-    // Как `clearCustomVideoPath`: обычный `?? this.` не даёт вернуться к
-    // пресету "Роутинг сервера" (null), раз null здесь и так значит "не
-    // менять" — см. `settings_page.dart`.
     bool clearActiveRoutingPresetId = false,
     List<HomeTileConfig>? homeTiles,
     bool? checkForUpdatesOnStartup,
     bool? autoInstallUpdates,
+    bool? youtubeInApp,
+    bool? enableEasterEggs,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
       language: language ?? this.language,
       homeBackground: homeBackground ?? this.homeBackground,
+      accentPreset: accentPreset ?? this.accentPreset,
+      customAccentColor: customAccentColor ?? this.customAccentColor,
+      customThemePath: customThemePath ?? this.customThemePath,
       pingMode: pingMode ?? this.pingMode,
       pingTestUrl: pingTestUrl ?? this.pingTestUrl,
+      pingViaProxyStyle: pingViaProxyStyle ?? this.pingViaProxyStyle,
+      pingResultDisplay: pingResultDisplay ?? this.pingResultDisplay,
+      iconColorStyle: iconColorStyle ?? this.iconColorStyle,
+      pingSource: pingSource ?? this.pingSource,
+      pingRemoteServerId: pingRemoteServerId ?? this.pingRemoteServerId,
       pingAllOnStartup: pingAllOnStartup ?? this.pingAllOnStartup,
       autoGroupSubscriptions:
           autoGroupSubscriptions ?? this.autoGroupSubscriptions,
@@ -425,6 +559,8 @@ class AppSettings {
       checkForUpdatesOnStartup:
           checkForUpdatesOnStartup ?? this.checkForUpdatesOnStartup,
       autoInstallUpdates: autoInstallUpdates ?? this.autoInstallUpdates,
+      youtubeInApp: youtubeInApp ?? this.youtubeInApp,
+      enableEasterEggs: enableEasterEggs ?? this.enableEasterEggs,
     );
   }
 }

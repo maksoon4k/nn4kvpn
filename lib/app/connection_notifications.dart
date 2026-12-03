@@ -19,6 +19,8 @@ import 'notifications.dart';
 /// одинаково (см. doc-комментарий в файле плана/ROADMAP.md, трек 25) —
 /// показываем одно и то же "Отключено" на любой переход из
 /// подключённого/подключающегося состояния в `Idle`.
+///
+/// Не показывает "Отключено" при выключении приложения (`prepareForExit`).
 class ConnectionNotifications {
   final ProviderContainer container;
 
@@ -31,6 +33,10 @@ class ConnectionNotifications {
 
   void _handle(ConnectionUiState? previous, ConnectionUiState next) {
     if (!container.read(appSettingsProvider).showNotifications) return;
+
+    // Не показывать уведомление "Отключено" при выключении приложения.
+    final controller = container.read(connectionControllerProvider.notifier);
+    if (controller.isShuttingDown) return;
 
     switch (next) {
       case ConnectionConnected(:final serverName, :final mode):

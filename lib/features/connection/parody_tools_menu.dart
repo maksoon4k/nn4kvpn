@@ -1,12 +1,12 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart' show Colors, Icons, Material, Slider;
+import 'package:flutter/material.dart' show Colors, Icons, Material, Slider, CircularProgressIndicator, LinearProgressIndicator;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/external_web.dart';
 import '../../app/safe_app_exit.dart';
+import '../../core_abstraction/app_settings_provider.dart';
 import '../../widgets/port_ui/port_ui.dart';
 import 'tools/minecraft_tool.dart';
 import 'tools/minesweeper_tool.dart';
@@ -14,15 +14,13 @@ import 'tools/recorder_tool.dart';
 import 'tools/youtube_tool.dart';
 
 /// A deliberately small set of "totally essential" VPN utilities.
-/// Games are local; YouTube opens the actual site and the cassette uses the
+/// Games are local; YouTube opens in-app WebView and the cassette uses the
 /// existing system media decoder. Test seams never open a browser/play sound.
 class ParodyToolsMenu extends ConsumerStatefulWidget {
-  final ExternalWebOpener openBrowser;
   final RecorderTool Function()? recorderFactory;
 
   const ParodyToolsMenu({
     super.key,
-    this.openBrowser = openExternalWeb,
     this.recorderFactory,
   });
 
@@ -81,6 +79,7 @@ class _ParodyToolsMenuState extends ConsumerState<ParodyToolsMenu> {
 
   @override
   Widget build(BuildContext context) {
+    final settings = ref.watch(appSettingsProvider);
     final entries = <_ToolEntry>[
       _ToolEntry(
         'Фонарик',
@@ -122,21 +121,51 @@ class _ParodyToolsMenuState extends ConsumerState<ParodyToolsMenu> {
         Icons.play_circle_fill,
         () => _show(
           'YouTube',
-          YoutubeTool(openBrowser: widget.openBrowser),
-          description: 'Настоящий сайт открывается в вашем браузере.',
+          const YoutubeTool(),
+          maxWidth: 720,
+          description: 'Полноценный YouTube внутри приложения (WebView).',
         ),
       ),
-      _ToolEntry('Сапёр', Icons.grid_on, () {
-        final exit = ref.read(safeAppExitProvider);
-        _show(
-          'Сапёр',
-          MinesweeperTool(onLoss: exit.exit),
-          maxWidth: 480,
-          description:
-              'Первый ход безопасен. Проигрыш может закрыть NN4K — см. переключатель ниже.',
-        );
-      }),
-    ];
+      if (settings.enableEasterEggs) ...[
+        _ToolEntry(
+          'Матрица',
+          Icons.code,
+          () => _show(
+            'Матрица',
+            const _MatrixRain(),
+            description: 'Дождь из символов — как в фильме.',
+          ),
+        ),
+        _ToolEntry(
+          'Котики',
+          Icons.pets,
+          () => _show(
+            'Котики',
+            const _CatsEasterEgg(),
+            description: 'Случайные котики из интернета.',
+          ),
+        ),
+        _ToolEntry(
+          'Фейковый хак',
+          Icons.bug_report,
+                () => _show(
+                  'Фейковый хак',
+                  const _FakeHack(),
+                  description: 'Притворись хакером на 30 секунд.',
+                ),
+              ),
+            ],
+        _ToolEntry('Сапёр', Icons.grid_on, () {
+          final exit = ref.read(safeAppExitProvider);
+          _show(
+            'Сапёр',
+            MinesweeperTool(onLoss: exit.exit),
+            maxWidth: 480,
+            description:
+                'Первый ход безопасен. Проигрыш может закрыть NN4K — см. переключатель ниже.',
+          );
+        }),
+      ];
 
     // An overflowing Stack can paint outside a 40px trigger, but Flutter will
     // not hit-test that overflow. Put the list in the full-screen Overlay and
@@ -650,3 +679,302 @@ class _CalculatorState extends State<_Calculator> {
     ],
   );
 }
+/// Матрица — дождь из символов (пасхалка).
+class _MatrixRain extends StatefulWidget {
+  const _MatrixRain();
+  @override
+  State<_MatrixRain> createState() => _MatrixRainState();
+}
+
+class _MatrixRainState extends State<_MatrixRain> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  final _random = math.Random();
+  final List<_MatrixColumn> _columns = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 50),
+    )..repeat();
+
+    // Создаём колонки
+    for (int i = 0; i < 40; i++) {
+      _columns.add(_MatrixColumn(
+        x: i * 18.0,
+        speed: 2 + _random.nextDouble() * 4,
+        chars: _randomChars(20 + _random.nextInt(20)),
+      ));
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  List<String> _randomChars(int count) {
+    const chars = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン0123456789';
+    return List.generate(count, (_) => chars[_random.nextInt(chars.length)]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        return CustomPaint(
+          size: Size.infinite,
+          painter: _MatrixPainter(columns: _columns, controller: _controller),
+        );
+      },
+    );
+  }
+}
+
+class _MatrixColumn {
+  final double x;
+  final double speed;
+  final List<String> chars;
+  double y = 0;
+
+  _MatrixColumn({required this.x, required this.speed, required this.chars});
+}
+
+class _MatrixPainter extends CustomPainter {
+  final List<_MatrixColumn> columns;
+  final AnimationController controller;
+
+  _MatrixPainter({required this.columns, required this.controller});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..style = PaintingStyle.fill;
+    final fontSize = 16.0;
+    final textPainter = TextPainter(
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.left,
+    );
+
+    for (final col in columns) {
+      col.y += col.speed;
+      if (col.y > size.height + 200) col.y = -200;
+
+      for (int i = 0; i < col.chars.length; i++) {
+        final charY = col.y - i * fontSize;
+        if (charY < -fontSize || charY > size.height + fontSize) continue;
+
+        final intensity = (1.0 - i / col.chars.length).clamp(0.0, 1.0);
+        final color = Color.lerp(
+          const Color(0xFF003300),
+          const Color(0xFF00FF00),
+          intensity,
+        )!;
+        if (i == 0) {
+          // Голова — яркая
+          paint.color = const Color(0xFFFFFFFF);
+        } else {
+          paint.color = color;
+        }
+
+        textPainter.text = TextSpan(
+          text: col.chars[i],
+          style: TextStyle(
+            fontSize: fontSize,
+            fontFamily: 'monospace',
+            color: paint.color,
+            height: 1.0,
+          ),
+        );
+        textPainter.layout();
+        textPainter.paint(canvas, Offset(col.x, charY));
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MatrixPainter oldDelegate) => true;
+}
+
+/// Случайные котики (пасхалка).
+class _CatsEasterEgg extends StatefulWidget {
+  const _CatsEasterEgg();
+  @override
+  State<_CatsEasterEgg> createState() => _CatsEasterEggState();
+}
+
+class _CatsEasterEggState extends State<_CatsEasterEgg> {
+  String? _imageUrl;
+  bool _loading = false;
+
+  Future<void> _loadCat() async {
+    setState(() => _loading = true);
+    try {
+      // Используем cataas.com для случайных котиков
+      final url = 'https://cataas.com/cat?t=${DateTime.now().millisecondsSinceEpoch}';
+      setState(() {
+        _imageUrl = url;
+        _loading = false;
+      });
+    } catch (_) {
+      setState(() => _loading = false);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCat();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text('Случайные котики из интернета', style: PortText.p),
+      const SizedBox(height: 12),
+      if (_loading)
+        const Center(child: CircularProgressIndicator(strokeWidth: 2))
+      else if (_imageUrl != null)
+        Container(
+          height: 300,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: PortColors.border),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.network(
+              _imageUrl!,
+              fit: BoxFit.cover,
+              loadingBuilder: (context, child, progress) {
+                if (progress == null) return child;
+                return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+              },
+              errorBuilder: (_, __, ___) => const Center(child: Text('Не загрузилось')),
+            ),
+          ),
+        )
+      else
+        const Center(child: Text('Не удалось загрузить')),
+      const SizedBox(height: 12),
+      PortButton(
+        onPressed: _loadCat,
+        child: const Text('Ещё котик'),
+      ),
+    ],
+  );
+}
+
+/// Фейковый хакер-терминал (пасхалка).
+class _FakeHack extends StatefulWidget {
+  const _FakeHack();
+  @override
+  State<_FakeHack> createState() => _FakeHackState();
+}
+
+class _FakeHackState extends State<_FakeHack> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  final List<String> _lines = [];
+  int _progress = 0;
+  final List<String> _messages = [
+    'INITIALIZING SECURE CONNECTION...',
+    'BYPASSING FIREWALL RULES...',
+    'INJECTING PAYLOAD INTO TUN INTERFACE...',
+    'SPOOFING MAC ADDRESS...',
+    'ESTABLISHING COVERT CHANNEL...',
+    'DOWNLOADING ENCRYPTION KEYS...',
+    'ROTATING PROXY CHAIN...',
+    'MASKING TRAFFIC PATTERNS...',
+    'EVADING DEEP PACKET INSPECTION...',
+    'ESTABLISHING PERSISTENCE...',
+    'EXFILTRATING METADATA...',
+    'CLEARING LOGS...',
+    'CONNECTION SECURED. WELCOME TO THE MATRIX.',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 800),
+    )..repeat();
+    _runSequence();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _runSequence() async {
+    for (int i = 0; i < _messages.length; i++) {
+      await Future.delayed(Duration(milliseconds: 400 + math.Random().nextInt(300)));
+      if (!mounted) return;
+      setState(() {
+        _lines.add('[OK] ${_messages[i]}');
+        _progress = ((i + 1) / _messages.length * 100).round();
+      });
+    }
+    await Future.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+    setState(() {
+      _lines.add('');
+      _lines.add('> access granted. have a nice day.');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text('FAKE_HACK v1.0 //.nn4k.easter', style: PortText.muted),
+      const SizedBox(height: 8),
+      Container(
+        height: 300,
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0A0A0A),
+          border: Border.all(color: const Color(0xFF00FF00)),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LinearProgressIndicator(
+              value: _progress / 100,
+              backgroundColor: const Color(0xFF003300),
+              valueColor: const AlwaysStoppedAnimation(Color(0xFF00FF00)),
+            ),
+            const SizedBox(height: 16),
+            Expanded(
+              child: SingleChildScrollView(
+                child: Text(
+                  _lines.join('\n'),
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 13,
+                    color: Color(0xFF00FF00),
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      Center(child: Text('Это пасхалка. Реального взлома не происходит.', style: PortText.muted)),
+    ],
+  );
+}
+
+
+
+
+
