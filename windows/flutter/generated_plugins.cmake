@@ -7,6 +7,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   screen_retriever_windows
   tray_manager
   video_player_win
+  webview_flutter_windows
   window_manager
 )
 
