@@ -1,15 +1,20 @@
 import 'dart:io';
 
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' show Colors, Icons;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../core_abstraction/app_settings.dart';
+import '../core_abstraction/app_settings_provider.dart';
 import '../widgets/port_ui/port_ui.dart';
 
 /// Кастомный тайтлбар вместо системного — окно создаётся как frameless
 /// (см. main.dart, `TitleBarStyle.hidden`), поэтому перетаскивание и
 /// свёртывание/закрытие теперь целиком на нашей стороне.
-class AppTitleBar extends StatefulWidget {
+class AppTitleBar extends ConsumerStatefulWidget {
   final bool settingsOpen;
   final VoidCallback onToggleSettings;
   final bool updateAvailable;
@@ -24,10 +29,10 @@ class AppTitleBar extends StatefulWidget {
   });
 
   @override
-  State<AppTitleBar> createState() => _AppTitleBarState();
+  ConsumerState<AppTitleBar> createState() => _AppTitleBarState();
 }
 
-class _AppTitleBarState extends State<AppTitleBar> with WindowListener {
+class _AppTitleBarState extends ConsumerState<AppTitleBar> with WindowListener {
   bool _maximized = false;
 
   @override
@@ -53,6 +58,14 @@ class _AppTitleBarState extends State<AppTitleBar> with WindowListener {
 
   @override
   void onWindowUnmaximize() => setState(() => _maximized = false);
+
+  Future<void> _toggleMaximize() async {
+    if (await windowManager.isMaximized()) {
+      await windowManager.unmaximize();
+    } else {
+      await windowManager.maximize();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -92,19 +105,60 @@ class _AppTitleBarState extends State<AppTitleBar> with WindowListener {
     // Нативный macOS-тайтлбар с traffic lights — 28pt; 40 (Windows/прочее)
     // тут был бы непропорционально толстым по сравнению с самими traffic
     // lights (те же 28pt слева, см. SizedBox(width: 70) выше).
-    final barHeight = Platform.isMacOS ? 28.0 : 40.0;
+    final windowStyle = ref.watch(appSettingsProvider).windowStyle;
+    // Стиль задаёт именно обводку и кнопки окна — как просили.
+    final radius = switch (windowStyle) {
+      WindowStyle.iphone => 12.0,
+      WindowStyle.compact => 6.0,
+      WindowStyle.tablet => 8.0,
+      WindowStyle.wide => 0.0,
+      _ => 0.0,
+    };
+    final borderWidth = switch (windowStyle) {
+      WindowStyle.iphone => 1.5,
+      WindowStyle.compact => 1.0,
+      WindowStyle.tablet => 1.0,
+      WindowStyle.wide => 0.0,
+      _ => 1.0,
+    };
+    final barHeight = switch (windowStyle) {
+      WindowStyle.iphone => 34.0,
+      WindowStyle.compact => 32.0,
+      _ => (Platform.isMacOS ? 28.0 : 40.0),
+    };
+    final trafficLights = windowStyle == WindowStyle.iphone;
 
     return Container(
       height: barHeight,
       decoration: BoxDecoration(
         color: PortColors.background,
-        border: Border(bottom: BorderSide(color: PortColors.border)),
+        borderRadius: radius > 0
+            ? BorderRadius.only(
+                topLeft: Radius.circular(radius),
+                topRight: Radius.circular(radius),
+              )
+            : null,
+        border: borderWidth > 0
+            ? Border(
+                top: BorderSide(color: PortColors.border, width: borderWidth),
+                left: BorderSide(color: PortColors.border, width: borderWidth),
+                right: BorderSide(color: PortColors.border, width: borderWidth),
+                bottom: BorderSide(color: PortColors.border),
+              )
+            : Border(bottom: BorderSide(color: PortColors.border)),
       ),
       child: Row(
         children: [
           // Ширина traffic lights в hidden-режиме — см. Apple HIG, тот же
           // отступ использует сам AppKit под системный трафлайт-кластер.
           if (Platform.isMacOS) const SizedBox(width: 70),
+          if (trafficLights && Platform.isWindows) ...[
+            const SizedBox(width: 8),
+            _TrafficLight(color: const Color(0xFFFF5F57), label: 'Закрыть', onPressed: () => windowManager.close()),
+            _TrafficLight(color: const Color(0xFFFEBC2E), label: 'Свернуть', onPressed: () => windowManager.minimize()),
+            _TrafficLight(color: const Color(0xFF28C840), label: 'Развернуть', onPressed: () => _toggleMaximize()),
+            const SizedBox(width: 8),
+          ],
           // DragToMoveArea/minimize/maximize/close — окно с рамкой и
           // системными кнопками есть только на десктопе (см. main.dart,
           // `TitleBarStyle.hidden` — кастомный тайтлбар вместо системного).
@@ -135,8 +189,9 @@ class _AppTitleBarState extends State<AppTitleBar> with WindowListener {
             onPressed: widget.onToggleSettings,
           ),
           // Свои min/max/close нужны только на Windows — на macOS это уже
-          // делают нативные traffic lights (см. выше).
-          if (Platform.isWindows) ...[
+          // делают нативные traffic lights (см. выше). В стиле iPhone
+          // рисуем свои «трафик-лайты» слева, как в macOS/iOS.
+          if (Platform.isWindows && !trafficLights) ...[
             _TitleBarButton(
               icon: LucideIcons.minus,
               height: barHeight,
@@ -146,13 +201,7 @@ class _AppTitleBarState extends State<AppTitleBar> with WindowListener {
               icon: _maximized ? LucideIcons.copy : LucideIcons.square,
               iconSize: _maximized ? 13 : 12,
               height: barHeight,
-              onPressed: () => windowManager.isMaximized().then((maximized) {
-                if (maximized) {
-                  windowManager.unmaximize();
-                } else {
-                  windowManager.maximize();
-                }
-              }),
+              onPressed: () => _toggleMaximize(),
             ),
             _TitleBarButton(
               icon: LucideIcons.x,
@@ -164,6 +213,51 @@ class _AppTitleBarState extends State<AppTitleBar> with WindowListener {
       ),
     );
   }
+}
+
+/// Круглая кнопка-«трафик-лайт» для стиля окна iPhone.
+class _TrafficLight extends StatefulWidget {
+  final Color color;
+  final String label;
+  final VoidCallback onPressed;
+  const _TrafficLight({
+    required this.color,
+    required this.label,
+    required this.onPressed,
+  });
+
+  @override
+  State<_TrafficLight> createState() => _TrafficLightState();
+}
+
+class _TrafficLightState extends State<_TrafficLight> {
+  bool _hovered = false;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: widget.label,
+    button: true,
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onPressed,
+        child: Container(
+          width: 14,
+          height: 14,
+          margin: const EdgeInsets.symmetric(horizontal: 3),
+          decoration: BoxDecoration(
+            color: widget.color,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.black26, width: 0.5),
+          ),
+          child: _hovered
+              ? Icon(Icons.close, size: 8, color: Colors.black54)
+              : null,
+        ),
+      ),
+    ),
+  );
 }
 
 class _TitleBarButton extends StatefulWidget {

@@ -42,14 +42,8 @@ Size _windowSizeFor(WindowStyle style) => switch (style) {
 Future<void> applyWindowStyle(WindowStyle style) async {
   if (!Platform.isWindows && !Platform.isMacOS) return;
   try {
-    final custom = style == WindowStyle.custom ||
-        style == WindowStyle.iphone ||
-        style == WindowStyle.compact ||
-        style == WindowStyle.tablet ||
-        style == WindowStyle.wide;
-    await windowManager.setTitleBarStyle(
-      custom ? TitleBarStyle.hidden : TitleBarStyle.normal,
-    );
+    // Заголовок всегда наш — стиль меняет только обводку и кнопки в
+    // AppTitleBar (см. app_title_bar.dart). Меняем лишь размер окна.
     if (style == WindowStyle.iphone ||
         style == WindowStyle.compact ||
         style == WindowStyle.tablet ||
@@ -60,7 +54,7 @@ Future<void> applyWindowStyle(WindowStyle style) async {
       await windowManager.center();
     }
   } catch (_) {
-    // Платформа не поддерживает смену стиля на лету — оставляем как есть.
+    // Платформа не поддерживает смену размера на лету — оставляем как есть.
   }
 }
 
@@ -135,10 +129,7 @@ void main(List<String> args) async {
     size: initialSize,
     minimumSize: Size(320, 480),
     center: true,
-    titleBarStyle: initialWindowStyle == WindowStyle.native ||
-            initialWindowStyle == WindowStyle.system
-        ? TitleBarStyle.normal
-        : TitleBarStyle.hidden,
+    titleBarStyle: TitleBarStyle.hidden,
   );
 
   runApp(
@@ -376,9 +367,7 @@ class _FluxAppState extends ConsumerState<FluxApp>
               // так что тайтлбар не нужен и как единственный путь туда —
               // на мобильной раскладке ConnectionScreen сама даёт плавающую
               // кнопку настроек (`onOpenSettings`).
-              if (!Platform.isAndroid &&
-                  settings.windowStyle != WindowStyle.native &&
-                  settings.windowStyle != WindowStyle.system)
+              if (!Platform.isAndroid)
                 AppTitleBar(
                   settingsOpen: _settingsOpen,
                   onToggleSettings: () => setState(() {

@@ -78,7 +78,10 @@ class ServerIcon extends StatelessWidget {
         theme: ImageTheme(shape: const Circle(), width: size, height: size),
       );
     }
-    if (style == IconStyle.custom || style == IconStyle.system) {
+    // Только в стиле `custom` показываем сырой эмодзи. В системном и
+    // остальных стилях — всегда реальный глиф, чтобы иконка была видна
+    // даже там, где цветные эмодзи не поддерживаются шрифтом.
+    if (style == IconStyle.custom) {
       return _bubble(
         _CenteredGlyph(glyph: value, fontSize: size * 0.5),
       );
