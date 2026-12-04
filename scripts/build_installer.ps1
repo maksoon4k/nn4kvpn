@@ -82,7 +82,7 @@ try {
         'flutter_windows.dll', 'local_notifier_plugin.dll',
         'screen_retriever_windows_plugin.dll', 'tray_manager_plugin.dll',
         'video_player_win_plugin.dll', 'window_manager_plugin.dll', 'dartjni.dll',
-        'webview_flutter_windows_plugin.dll',
+        'webview_flutter_windows_plugin.dll', 'WebView2Loader.dll',
         'data\icudtl.dat', 'data\app.so', 'data\flutter_assets\AssetManifest.bin',
         'data\flutter_assets\NOTICES.Z', 'THIRD_PARTY_NOTICES.md',
         'assets\globe\NOTICE.md', 'licenses\GPL-3.0.txt',
@@ -118,7 +118,7 @@ try {
         'nn4k.exe', 'flutter_windows.dll', 'local_notifier_plugin.dll',
         'screen_retriever_windows_plugin.dll', 'tray_manager_plugin.dll',
         'video_player_win_plugin.dll', 'window_manager_plugin.dll', 'dartjni.dll',
-        'webview_flutter_windows_plugin.dll',
+        'webview_flutter_windows_plugin.dll', 'WebView2Loader.dll',
         'data\app.so', 'assets\xray\xray.exe', 'assets\xray\wintun.dll',
         'assets\sing-box\sing-box.exe'
     )
