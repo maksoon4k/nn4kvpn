@@ -121,6 +121,136 @@ Map<String, dynamic> _routing(List<RoutingRule> rules) => {
 Map<String, dynamic> _outbound(ServerConfig server) => switch (server) {
   VlessConfig server => _vlessOutbound(server),
   Hysteria2Config server => _hysteria2Outbound(server),
+  VmessConfig server => _vmessOutbound(server),
+  TrojanConfig server => _trojanOutbound(server),
+  ShadowsocksConfig server => _shadowsocksOutbound(server),
+};
+
+/// Общий streamSettings для TCP-транспортов с опциональным TLS и WebSocket/gRPC.
+Map<String, dynamic> _streamSettingsFor({
+  required TransportNetwork network,
+  required bool tls,
+  String? sni,
+  String? fingerprint,
+  List<String>? alpn,
+  bool allowInsecure = false,
+  String? pinnedPeerCertSha256,
+  String? verifyPeerCertByName,
+  String? wsPath,
+  String? wsHost,
+  Map<String, dynamic>? wsHeaders,
+  String? grpcServiceName,
+}) {
+  final net = switch (network) {
+    TransportNetwork.tcp => 'tcp',
+    TransportNetwork.ws => 'ws',
+    TransportNetwork.grpc => 'grpc',
+    TransportNetwork.h2 => 'h2',
+  };
+  final settings = <String, dynamic>{'network': net};
+  if (network == TransportNetwork.ws) {
+    settings['wsSettings'] = {
+      'path': ?wsPath,
+      'Host': ?wsHost,
+      'headers': ?wsHeaders,
+    };
+  }
+  if (network == TransportNetwork.grpc && grpcServiceName != null) {
+    settings['grpcSettings'] = {'serviceName': grpcServiceName};
+  }
+  if (tls) {
+    settings['security'] = 'tls';
+    settings['tlsSettings'] = {
+      'serverName': sni ?? '',
+      'fingerprint': ?fingerprint,
+      'alpn': (alpn?.isNotEmpty ?? false) ? alpn : null,
+      if (allowInsecure) 'allowInsecure': true,
+      'pinnedPeerCertSha256': ?pinnedPeerCertSha256,
+      'verifyPeerCertByName': ?verifyPeerCertByName,
+    };
+  } else {
+    settings['security'] = 'none';
+  }
+  return settings;
+}
+
+Map<String, dynamic> _vmessOutbound(VmessConfig server) => {
+  'protocol': 'vmess',
+  'tag': 'proxy',
+  'settings': {
+    'vnext': [
+      {
+        'address': server.address,
+        'port': server.port,
+        'users': [
+          {
+            'id': server.uuid,
+            'alterId': server.alterId,
+            'security': server.security,
+          },
+        ],
+      },
+    ],
+  },
+  'streamSettings': _streamSettingsFor(
+    network: server.network,
+    tls: server.tls,
+    sni: server.sni,
+    fingerprint: server.fingerprint,
+    alpn: server.alpn,
+    allowInsecure: server.allowInsecure,
+    pinnedPeerCertSha256: server.pinnedPeerCertSha256,
+    verifyPeerCertByName: server.verifyPeerCertByName,
+    wsPath: server.wsPath,
+    wsHost: server.wsHost,
+    wsHeaders: server.wsHeaders,
+    grpcServiceName: server.grpcServiceName,
+  ),
+};
+
+Map<String, dynamic> _trojanOutbound(TrojanConfig server) => {
+  'protocol': 'trojan',
+  'tag': 'proxy',
+  'settings': {
+    'servers': [
+      {
+        'address': server.address,
+        'port': server.port,
+        'password': server.password,
+        if (server.email != null) 'email': server.email,
+      },
+    ],
+  },
+  'streamSettings': _streamSettingsFor(
+    network: server.network,
+    tls: server.tls,
+    sni: server.sni,
+    fingerprint: server.fingerprint,
+    alpn: server.alpn,
+    allowInsecure: server.allowInsecure,
+    pinnedPeerCertSha256: server.pinnedPeerCertSha256,
+    verifyPeerCertByName: server.verifyPeerCertByName,
+    wsPath: server.wsPath,
+    wsHost: server.wsHost,
+    wsHeaders: server.wsHeaders,
+    grpcServiceName: server.grpcServiceName,
+  ),
+};
+
+Map<String, dynamic> _shadowsocksOutbound(ShadowsocksConfig server) => {
+  'protocol': 'shadowsocks',
+  'tag': 'proxy',
+  'settings': {
+    'servers': [
+      {
+        'address': server.address,
+        'port': server.port,
+        'method': server.method,
+        'password': server.password,
+        if (server.email != null) 'email': server.email,
+      },
+    ],
+  },
 };
 
 Map<String, dynamic> _vlessOutbound(VlessConfig server) => {
@@ -149,6 +279,7 @@ Map<String, dynamic> _streamSettings(VlessConfig server) {
     VlessNetwork.tcp => 'tcp',
     VlessNetwork.xhttp => 'xhttp',
     VlessNetwork.grpc => 'grpc',
+    VlessNetwork.ws => 'ws',
   };
 
   final settings = <String, dynamic>{'network': network};
@@ -166,6 +297,14 @@ Map<String, dynamic> _streamSettings(VlessConfig server) {
     settings['grpcSettings'] = {
       if (server.grpcServiceName != null) 'serviceName': server.grpcServiceName,
       if (server.grpcAuthority != null) 'authority': server.grpcAuthority,
+    };
+  }
+
+  if (server.network == VlessNetwork.ws) {
+    settings['wsSettings'] = {
+      if (server.wsPath != null) 'path': server.wsPath,
+      if (server.wsHost != null) 'Host': server.wsHost,
+      if (server.wsHeaders != null) 'headers': server.wsHeaders,
     };
   }
 

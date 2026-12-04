@@ -17,6 +17,7 @@ import 'import_result.dart';
 import 'import_to_proxy_nodes.dart';
 import 'insert_auto_select_markers.dart';
 import 'merge_subscription_tree.dart';
+import 'popular_protocol_parsers.dart';
 import 'vless_link_parser.dart';
 import 'xray_subscription_parser.dart';
 
@@ -99,6 +100,23 @@ Future<LinkImportResult> importLink(
       ]);
       return SingleServerImportResult(leaves.single);
     } on Hysteria2LinkFormatException catch (e) {
+      return LinkImportFailure(e.message);
+    }
+  }
+
+  if (link.startsWith('vmess://') ||
+      link.startsWith('trojan://') ||
+      link.startsWith('ss://')) {
+    try {
+      final parsed = tryParsePopularLink(link);
+      if (parsed == null) return LinkImportFailure(S.expectedLinkError);
+      final leaves = importedServersToLeaves([
+        ImportedServer(name: parsed.name, config: parsed.config),
+      ]);
+      return SingleServerImportResult(leaves.single);
+    } on PopularLinkFormatException catch (e) {
+      return LinkImportFailure(e.message);
+    } on FormatException catch (e) {
       return LinkImportFailure(e.message);
     }
   }

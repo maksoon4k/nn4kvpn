@@ -24,12 +24,15 @@ sealed class ServerConfig {
     return switch (protocol) {
       'vless' => VlessConfig.fromJson(json),
       'hysteria2' => Hysteria2Config.fromJson(json),
+      'vmess' => VmessConfig.fromJson(json),
+      'trojan' => TrojanConfig.fromJson(json),
+      'shadowsocks' => ShadowsocksConfig.fromJson(json),
       _ => throw FormatException('Unknown ServerConfig.protocol: $protocol'),
     };
   }
 }
 
-enum VlessNetwork { tcp, xhttp, grpc }
+enum VlessNetwork { tcp, xhttp, grpc, ws }
 
 enum VlessSecurity { none, tls, reality }
 
@@ -64,6 +67,12 @@ class VlessConfig extends ServerConfig {
   final String? grpcServiceName;
   final String? grpcAuthority;
 
+  // WebSocket-specific fields
+  final String? wsPath;
+  final String? wsHost;
+  final Map<String, dynamic>? wsHeaders;
+  final int? wsHeartbeatPeriod;
+
   const VlessConfig({
     required this.address,
     required this.port,
@@ -84,6 +93,10 @@ class VlessConfig extends ServerConfig {
     this.xhttpExtra,
     this.grpcServiceName,
     this.grpcAuthority,
+    this.wsPath,
+    this.wsHost,
+    this.wsHeaders,
+    this.wsHeartbeatPeriod,
   });
 
   String? get xhttpDownloadAddress {
@@ -119,6 +132,10 @@ class VlessConfig extends ServerConfig {
       xhttpExtra: json['xhttpExtra'] as Map<String, dynamic>?,
       grpcServiceName: json['grpcServiceName'] as String?,
       grpcAuthority: json['grpcAuthority'] as String?,
+      wsPath: json['wsPath'] as String?,
+      wsHost: json['wsHost'] as String?,
+      wsHeaders: json['wsHeaders'] as Map<String, dynamic>?,
+      wsHeartbeatPeriod: json['wsHeartbeatPeriod'] as int?,
     );
   }
 
@@ -145,6 +162,10 @@ class VlessConfig extends ServerConfig {
     if (xhttpExtra != null) 'xhttpExtra': xhttpExtra,
     if (grpcServiceName != null) 'grpcServiceName': grpcServiceName,
     if (grpcAuthority != null) 'grpcAuthority': grpcAuthority,
+    if (wsPath != null) 'wsPath': wsPath,
+    if (wsHost != null) 'wsHost': wsHost,
+    if (wsHeaders != null) 'wsHeaders': wsHeaders,
+    if (wsHeartbeatPeriod != null) 'wsHeartbeatPeriod': wsHeartbeatPeriod,
   };
 }
 
@@ -200,5 +221,241 @@ class Hysteria2Config extends ServerConfig {
       'pinnedPeerCertSha256': pinnedPeerCertSha256,
     if (verifyPeerCertByName != null) 'verifyPeerCertByName': verifyPeerCertByName,
     if (obfsPassword != null) 'obfsPassword': obfsPassword,
+  };
+}
+
+/// Общие параметры TLS/Reality для протоколов с TCP-транспортом
+/// (VMess / Trojan / VLESS). Хранятся плоскими полями, чтобы не ломать
+/// обратную совместимость Magic JSON.
+abstract mixin class TlsTransportMixin {
+  String? get sni;
+  String? get fingerprint;
+  List<String>? get alpn;
+  bool get allowInsecure;
+  String? get pinnedPeerCertSha256;
+  String? get verifyPeerCertByName;
+
+  Map<String, dynamic> tlsToJson() => {
+    if (sni != null) 'sni': sni,
+    if (fingerprint != null) 'fingerprint': fingerprint,
+    if (alpn != null) 'alpn': alpn,
+    if (allowInsecure) 'allowInsecure': true,
+    if (pinnedPeerCertSha256 != null)
+      'pinnedPeerCertSha256': pinnedPeerCertSha256,
+    if (verifyPeerCertByName != null)
+      'verifyPeerCertByName': verifyPeerCertByName,
+  };
+}
+
+enum TransportNetwork { tcp, ws, grpc, h2 }
+
+/// VMess (xray-native). `security` — метод шифрования (`auto`, `aes-128-gcm`,
+/// `chacha20-poly1305`, ...), `alterId` — для совместимости со старыми серверами.
+class VmessConfig extends ServerConfig with TlsTransportMixin {
+  @override
+  final String address;
+  @override
+  final int port;
+  final String uuid;
+  final int alterId;
+  final String security;
+  final bool tls;
+  final TransportNetwork network;
+  final String? wsPath;
+  final String? wsHost;
+  final Map<String, dynamic>? wsHeaders;
+  final String? grpcServiceName;
+  @override
+  final String? sni;
+  @override
+  final String? fingerprint;
+  @override
+  final List<String>? alpn;
+  @override
+  final bool allowInsecure;
+  @override
+  final String? pinnedPeerCertSha256;
+  @override
+  final String? verifyPeerCertByName;
+
+  const VmessConfig({
+    required this.address,
+    required this.port,
+    required this.uuid,
+    this.alterId = 0,
+    this.security = 'auto',
+    this.tls = false,
+    this.network = TransportNetwork.tcp,
+    this.wsPath,
+    this.wsHost,
+    this.wsHeaders,
+    this.grpcServiceName,
+    this.sni,
+    this.fingerprint,
+    this.alpn,
+    this.allowInsecure = false,
+    this.pinnedPeerCertSha256,
+    this.verifyPeerCertByName,
+  });
+
+  factory VmessConfig.fromJson(Map<String, dynamic> json) => VmessConfig(
+    address: json['address'] as String,
+    port: json['port'] as int,
+    uuid: json['uuid'] as String,
+    alterId: json['alterId'] as int? ?? 0,
+    security: json['security'] as String? ?? 'auto',
+    tls: json['tls'] as bool? ?? false,
+    network: TransportNetwork.values.byName(
+      json['network'] as String? ?? 'tcp',
+    ),
+    wsPath: json['wsPath'] as String?,
+    wsHost: json['wsHost'] as String?,
+    wsHeaders: json['wsHeaders'] as Map<String, dynamic>?,
+    grpcServiceName: json['grpcServiceName'] as String?,
+    sni: json['sni'] as String?,
+    fingerprint: json['fingerprint'] as String?,
+    alpn: (json['alpn'] as List?)?.cast<String>(),
+    allowInsecure: json['allowInsecure'] as bool? ?? false,
+    pinnedPeerCertSha256: json['pinnedPeerCertSha256'] as String?,
+    verifyPeerCertByName: json['verifyPeerCertByName'] as String?,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'protocol': 'vmess',
+    'address': address,
+    'port': port,
+    'uuid': uuid,
+    'alterId': alterId,
+    'security': security,
+    'tls': tls,
+    'network': network.name,
+    if (wsPath != null) 'wsPath': wsPath,
+    if (wsHost != null) 'wsHost': wsHost,
+    if (wsHeaders != null) 'wsHeaders': wsHeaders,
+    if (grpcServiceName != null) 'grpcServiceName': grpcServiceName,
+    ...tlsToJson(),
+  };
+}
+
+/// Trojan (xray-native). Один пароль, внешне HTTPS.
+class TrojanConfig extends ServerConfig with TlsTransportMixin {
+  @override
+  final String address;
+  @override
+  final int port;
+  final String password;
+  final String? email;
+  final bool tls;
+  final TransportNetwork network;
+  final String? wsPath;
+  final String? wsHost;
+  final Map<String, dynamic>? wsHeaders;
+  final String? grpcServiceName;
+  @override
+  final String? sni;
+  @override
+  final String? fingerprint;
+  @override
+  final List<String>? alpn;
+  @override
+  final bool allowInsecure;
+  @override
+  final String? pinnedPeerCertSha256;
+  @override
+  final String? verifyPeerCertByName;
+
+  const TrojanConfig({
+    required this.address,
+    required this.port,
+    required this.password,
+    this.email,
+    this.tls = true,
+    this.network = TransportNetwork.tcp,
+    this.wsPath,
+    this.wsHost,
+    this.wsHeaders,
+    this.grpcServiceName,
+    this.sni,
+    this.fingerprint,
+    this.alpn,
+    this.allowInsecure = false,
+    this.pinnedPeerCertSha256,
+    this.verifyPeerCertByName,
+  });
+
+  factory TrojanConfig.fromJson(Map<String, dynamic> json) => TrojanConfig(
+    address: json['address'] as String,
+    port: json['port'] as int,
+    password: json['password'] as String,
+    email: json['email'] as String?,
+    tls: json['tls'] as bool? ?? true,
+    network: TransportNetwork.values.byName(
+      json['network'] as String? ?? 'tcp',
+    ),
+    wsPath: json['wsPath'] as String?,
+    wsHost: json['wsHost'] as String?,
+    wsHeaders: json['wsHeaders'] as Map<String, dynamic>?,
+    grpcServiceName: json['grpcServiceName'] as String?,
+    sni: json['sni'] as String?,
+    fingerprint: json['fingerprint'] as String?,
+    alpn: (json['alpn'] as List?)?.cast<String>(),
+    allowInsecure: json['allowInsecure'] as bool? ?? false,
+    pinnedPeerCertSha256: json['pinnedPeerCertSha256'] as String?,
+    verifyPeerCertByName: json['verifyPeerCertByName'] as String?,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'protocol': 'trojan',
+    'address': address,
+    'port': port,
+    'password': password,
+    if (email != null) 'email': email,
+    'tls': tls,
+    'network': network.name,
+    if (wsPath != null) 'wsPath': wsPath,
+    if (wsHost != null) 'wsHost': wsHost,
+    if (wsHeaders != null) 'wsHeaders': wsHeaders,
+    if (grpcServiceName != null) 'grpcServiceName': grpcServiceName,
+    ...tlsToJson(),
+  };
+}
+
+/// Shadowsocks (xray-native). Без TLS, транспорт не настраивается.
+class ShadowsocksConfig extends ServerConfig {
+  @override
+  final String address;
+  @override
+  final int port;
+  final String method;
+  final String password;
+  final String? email;
+
+  const ShadowsocksConfig({
+    required this.address,
+    required this.port,
+    required this.method,
+    required this.password,
+    this.email,
+  });
+
+  factory ShadowsocksConfig.fromJson(Map<String, dynamic> json) =>
+      ShadowsocksConfig(
+        address: json['address'] as String,
+        port: json['port'] as int,
+        method: json['method'] as String,
+        password: json['password'] as String,
+        email: json['email'] as String?,
+      );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'protocol': 'shadowsocks',
+    'address': address,
+    'port': port,
+    'method': method,
+    'password': password,
+    if (email != null) 'email': email,
   };
 }

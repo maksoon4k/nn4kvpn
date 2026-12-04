@@ -12,6 +12,7 @@ import '../../core_abstraction/core_engine.dart';
 import '../../core_abstraction/effective_routing.dart';
 import '../../core_abstraction/engine_manager_provider.dart';
 import '../../core_abstraction/proxy_node.dart';
+import '../../core_abstraction/routing_preset.dart';
 import '../../engines/singbox/singbox_engine_windows.dart';
 import '../../engines/singbox/tun_bridge_engine.dart';
 import '../../engines/singbox/tun_bridge_engine_macos_ne.dart';
@@ -29,6 +30,20 @@ final connectionControllerProvider =
 
 typedef ConnectionEngineFactory =
     CoreEngine Function(String id, ConnectionMode mode, AppSettings settings);
+
+/// Сигнатура пресета — чтобы понять, изменились ли правила/дефолтный outbound
+/// активного пресета (объекты [RoutingPreset] при каждом редактировании
+/// создаются заново, сравнивать references бессмысленно).
+String _routingPresetSignature(RoutingPreset p) => [
+  p.defaultOutboundTag,
+  for (final r in p.rules)
+    switch (r) {
+      DomainRule(:final values, :final outboundTag) =>
+        'd:${values.join(',')}>$outboundTag',
+      IpRule(:final values, :final outboundTag) =>
+        'i:${values.join(',')}>$outboundTag',
+    },
+].join('|');
 
 /// Tests replace this with in-memory engines; no real Proxy/TUN is started.
 final connectionEngineFactoryProvider = Provider<ConnectionEngineFactory>(
@@ -79,16 +94,9 @@ class ConnectionController extends Notifier<ConnectionUiState> {
     // смена активного пресета во время уже установленного соединения молча
     // не подхватилась бы иначе. `forceReconnect: true` в обход no-op-проверки
     // ниже — тут сервер/вариант/режим не меняются, только правила.
-    ref.listen(appSettingsProvider, (previous, next) {
+    void reconnectIfConnected() {
       final current = state;
       if (current is! ConnectionConnected) return;
-      final presetChanged =
-          previous?.activeRoutingPresetId != next.activeRoutingPresetId;
-      final applicationChanged =
-          Platform.isWindows &&
-          current.mode == ConnectionMode.tun &&
-          previous?.tunApplicationRouting != next.tunApplicationRouting;
-      if (!presetChanged && !applicationChanged) return;
       ServerLeaf? leaf;
       for (final candidate in flattenAllLeaves(ref.read(coreConfigProvider))) {
         if (candidate.id == current.leafId) {
@@ -100,6 +108,38 @@ class ConnectionController extends Notifier<ConnectionUiState> {
       unawaited(
         connectToServer(leaf, mode: current.mode, forceReconnect: true),
       );
+    }
+
+    ref.listen(appSettingsProvider, (previous, next) {
+      final presetChanged =
+          previous?.activeRoutingPresetId != next.activeRoutingPresetId;
+      final applicationChanged =
+          Platform.isWindows &&
+          next.tunApplicationRouting != previous?.tunApplicationRouting;
+      if (!presetChanged && !applicationChanged) return;
+      reconnectIfConnected();
+    });
+
+    // Правки правил активного пресета (или самого сервера) тоже должны
+    // подхватываться без ручного отключения — раньше слушали только смену id.
+    ref.listen(coreConfigProvider, (previous, next) {
+      if (previous == null) return;
+      final settings = ref.read(appSettingsProvider);
+      final activeId = settings.activeRoutingPresetId;
+      RoutingPreset? before, after;
+      if (activeId != null) {
+        for (final p in previous.routingPresets) {
+          if (p.id == activeId) before = p;
+        }
+        for (final p in next.routingPresets) {
+          if (p.id == activeId) after = p;
+        }
+      }
+      final presetRulesChanged =
+          before == null || after == null
+              ? false
+              : _routingPresetSignature(before) != _routingPresetSignature(after);
+      if (presetRulesChanged) reconnectIfConnected();
     });
     return const ConnectionIdle();
   }

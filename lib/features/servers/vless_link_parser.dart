@@ -44,6 +44,8 @@ ParsedVlessLink parseVlessLink(String link) {
   final network = switch (networkParam) {
     'tcp' || 'raw' => VlessNetwork.tcp,
     'xhttp' || 'splithttp' => VlessNetwork.xhttp,
+    'ws' || 'websocket' => VlessNetwork.ws,
+    'grpc' => VlessNetwork.grpc,
     _ => throw VlessLinkFormatException(S.unsupportedTransport(networkParam)),
   };
 
@@ -80,6 +82,12 @@ ParsedVlessLink parseVlessLink(String link) {
       xhttpHost: isXhttp ? params['host'] : null,
       xhttpMode: isXhttp ? params['mode'] : null,
       xhttpExtra: isXhttp ? _parseXhttpExtra(params['extra']) : null,
+      grpcServiceName:
+          network == VlessNetwork.grpc ? params['serviceName'] : null,
+      grpcAuthority: network == VlessNetwork.grpc ? params['authority'] : null,
+      wsPath: network == VlessNetwork.ws ? params['path'] : null,
+      wsHost: network == VlessNetwork.ws ? params['host'] : null,
+      wsHeaders: network == VlessNetwork.ws ? _parseHeaders(params['headers']) : null,
       alpn: params['alpn']
           ?.split(',')
           .where((value) => value.isNotEmpty)
@@ -95,6 +103,17 @@ Map<String, dynamic>? _parseXhttpExtra(String? value) {
     if (decoded is Map<String, dynamic>) return decoded;
   } on FormatException {
     // Report malformed JSON and non-object values with the same import error.
+  }
+  throw VlessLinkFormatException(S.invalidXhttpExtra);
+}
+
+Map<String, dynamic>? _parseHeaders(String? value) {
+  if (value == null || value.trim().isEmpty) return null;
+  try {
+    final decoded = jsonDecode(value);
+    if (decoded is Map<String, dynamic>) return decoded;
+  } on FormatException {
+    throw VlessLinkFormatException(S.invalidXhttpExtra);
   }
   throw VlessLinkFormatException(S.invalidXhttpExtra);
 }

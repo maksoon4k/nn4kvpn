@@ -208,6 +208,23 @@ class ServerListContent extends ConsumerWidget {
                     onPressed: pingingLeafIds.isEmpty ? onPingAll : null,
                   ),
                 PortIconButton.ghost(
+                  key: const ValueKey('new-folder-button'),
+                  icon: const Icon(LucideIcons.folderPlus, size: 18),
+                  onPressed: () async {
+                    final name = await showSimpleTextDialog(
+                      context,
+                      title: 'Новая папка',
+                      placeholder: 'Имя папки',
+                    );
+                    if (name == null || name.trim().isEmpty || !context.mounted) {
+                      return;
+                    }
+                    ref
+                        .read(coreConfigProvider.notifier)
+                        .addStandaloneGroup(name.trim());
+                  },
+                ),
+                PortIconButton.ghost(
                   icon: const Icon(LucideIcons.plus, size: 18),
                   onPressed: () => showAddServerDialog(context),
                 ),
@@ -272,6 +289,47 @@ class ServerListContent extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Простой диалог с одним текстовым полем (создание папки и т.п.).
+Future<String?> showSimpleTextDialog(
+  BuildContext context, {
+  required String title,
+  required String placeholder,
+}) {
+  final controller = TextEditingController();
+  return showPortDialog<String>(
+    context: context,
+    builder: (ctx) => PortDialog(
+      title: Text(title),
+      child: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PortInput(controller: controller, placeholder: placeholder),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                PortButton.outline(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: Text(S.cancel),
+                ),
+                const SizedBox(width: 8),
+                PortButton(
+                  onPressed: () =>
+                      Navigator.of(ctx).pop(controller.text.trim()),
+                  child: Text(S.save),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _SubscriptionHeader extends StatefulWidget {

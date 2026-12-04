@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 
-import 'package:flutter/material.dart' show Colors, Material;
+import 'package:flutter/material.dart'
+    show Colors, Material, TextField, InputDecoration, OutlineInputBorder, TextStyle;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../app/dialog_style.dart';
 import '../../core_abstraction/proxy_node.dart';
+import '../../core_abstraction/routing_preset.dart';
 import '../../engines/geo_category_index.dart';
 import '../../l10n/strings.dart';
 import '../../widgets/port_ui/port_ui.dart';
@@ -51,6 +55,9 @@ class _RoutingRulesDialogState extends State<RoutingRulesDialog> {
   _RuleKind _kind = _RuleKind.domain;
   String _outboundTag = 'proxy';
   late String _defaultOutboundTag;
+
+  /// Индекс правила, которое редактируется (null = режим добавления).
+  int? _editingIndex;
 
   // Автокомплит geosite/geoip (см. `geo_category_index.dart`) — плавающий
   // попап под полем значения правила, по образцу shadcn Combobox: не
@@ -176,26 +183,107 @@ class _RoutingRulesDialogState extends State<RoutingRulesDialog> {
     );
   }
 
+  RoutingRule _makeRule(String value) => switch (_kind) {
+    _RuleKind.domain => DomainRule(values: [value], outboundTag: _outboundTag),
+    _RuleKind.ip => IpRule(values: [value], outboundTag: _outboundTag),
+  };
+
   void _addRule() {
     final value = _valueController.text.trim();
     if (value.isEmpty) return;
     setState(() {
-      _rules = [
-        ..._rules,
-        switch (_kind) {
-          _RuleKind.domain => DomainRule(
-            values: [value],
-            outboundTag: _outboundTag,
-          ),
-          _RuleKind.ip => IpRule(values: [value], outboundTag: _outboundTag),
-        },
-      ];
+      final rule = _makeRule(value);
+      final editing = _editingIndex;
+      if (editing == null) {
+        _rules = [..._rules, rule];
+      } else if (editing >= 0 && editing < _rules.length) {
+        _rules = [..._rules]..[editing] = rule;
+        _editingIndex = null;
+      } else {
+        _rules = [..._rules, rule];
+      }
+      _valueController.clear();
+    });
+  }
+
+  void _startEditing(int index) {
+    final rule = _rules[index];
+    setState(() {
+      _editingIndex = index;
+      switch (rule) {
+        case DomainRule(:final values, :final outboundTag):
+          _kind = _RuleKind.domain;
+          _valueController.text = values.join(', ');
+          _outboundTag = outboundTag;
+        case IpRule(:final values, :final outboundTag):
+          _kind = _RuleKind.ip;
+          _valueController.text = values.join(', ');
+          _outboundTag = outboundTag;
+      }
+    });
+  }
+
+  void _cancelEditing() {
+    setState(() {
+      _editingIndex = null;
       _valueController.clear();
     });
   }
 
   void _removeAt(int index) {
-    setState(() => _rules = [..._rules]..removeAt(index));
+    setState(() {
+      _rules = [..._rules]..removeAt(index);
+      if (_editingIndex == index) {
+        _editingIndex = null;
+        _valueController.clear();
+      } else if (_editingIndex != null && _editingIndex! > index) {
+        _editingIndex = _editingIndex! - 1;
+      }
+    });
+  }
+
+  /// Редактирование пресетa как сырого JSON (имя / правила / default outbound).
+  Future<void> _editJson() async {
+    final preset = RoutingPreset(
+      id: '',
+      name: _nameController.text.trim(),
+      rules: _rules,
+      defaultOutboundTag: _defaultOutboundTag,
+    );
+    final json = const JsonEncoder.withIndent('  ').convert({
+      'name': preset.name,
+      'defaultOutboundTag': preset.defaultOutboundTag,
+      'rules': preset.rules.map((r) => r.toJson()).toList(),
+    });
+    final result = await showPortDialog<String>(
+      context: context,
+      builder: (ctx) => _JsonEditorDialog(initialJson: json),
+    );
+    if (result == null || !mounted) return;
+    try {
+      final decoded = jsonDecode(result) as Map<String, dynamic>;
+      final name = decoded['name'] as String? ?? '';
+      final defaultTag = decoded['defaultOutboundTag'] as String? ?? 'proxy';
+      final rules = (decoded['rules'] as List? ?? [])
+          .map((r) => RoutingRule.fromJson(r as Map<String, dynamic>))
+          .toList();
+      if (name.trim().isEmpty) throw const FormatException('Имя не может быть пустым');
+      if (!{'proxy', 'direct', 'block'}.contains(defaultTag)) {
+        throw const FormatException('defaultOutboundTag: proxy/direct/block');
+      }
+      setState(() {
+        _nameController.text = name;
+        _defaultOutboundTag = defaultTag;
+        _rules = rules;
+        _editingIndex = null;
+        _valueController.clear();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      PortToaster.of(context).show(
+        PortToast.destructive(title: Text('Ошибка JSON: $e')),
+      );
+    }
   }
 
   void _save() {
@@ -220,6 +308,12 @@ class _RoutingRulesDialogState extends State<RoutingRulesDialog> {
             PortInput(
               controller: _nameController,
               placeholder: S.presetNamePlaceholder,
+            ),
+            const SizedBox(height: 8),
+            PortButton.outline(
+              leading: const Icon(LucideIcons.fileJson2, size: 14),
+              onPressed: _editJson,
+              child: const Text('Редактировать JSON'),
             ),
             const SizedBox(height: 16),
             Text(S.defaultOutboundLabel, style: PortText.small),
@@ -248,11 +342,32 @@ class _RoutingRulesDialogState extends State<RoutingRulesDialog> {
                 child: ListView.builder(
                   shrinkWrap: true,
                   itemCount: _rules.length,
-                  itemBuilder: (context, index) =>
-                      _RuleTile(rule: _rules[index], onRemove: () => _removeAt(index)),
+                  itemBuilder: (context, index) => _RuleTile(
+                    rule: _rules[index],
+                    editing: _editingIndex == index,
+                    onEdit: () => _startEditing(index),
+                    onRemove: () => _removeAt(index),
+                  ),
                 ),
               ),
             const SizedBox(height: 12),
+            if (_editingIndex != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Text(
+                      'Редактирование правила ${_editingIndex! + 1}',
+                      style: PortText.muted,
+                    ),
+                    const Spacer(),
+                    PortButton.outline(
+                      onPressed: _cancelEditing,
+                      child: const Text('Отмена'),
+                    ),
+                  ],
+                ),
+              ),
             Row(
               children: [
                 SizedBox(
@@ -309,7 +424,10 @@ class _RoutingRulesDialogState extends State<RoutingRulesDialog> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                PortButton(onPressed: _addRule, child: Text(S.add)),
+                PortButton(
+                  onPressed: _addRule,
+                  child: Text(_editingIndex == null ? S.add : 'Сохранить'),
+                ),
               ],
             ),
             const SizedBox(height: 20),
@@ -375,8 +493,15 @@ class _SuggestionItemState extends State<_SuggestionItem> {
 
 class _RuleTile extends StatelessWidget {
   final RoutingRule rule;
+  final bool editing;
+  final VoidCallback onEdit;
   final VoidCallback onRemove;
-  const _RuleTile({required this.rule, required this.onRemove});
+  const _RuleTile({
+    required this.rule,
+    required this.editing,
+    required this.onEdit,
+    required this.onRemove,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -409,6 +534,14 @@ class _RuleTile extends StatelessWidget {
             ),
           ),
           PortIconButton.ghost(
+            icon: Icon(
+              LucideIcons.pencil,
+              size: 14,
+              color: editing ? PortColors.primary : null,
+            ),
+            onPressed: onEdit,
+          ),
+          PortIconButton.ghost(
             icon: const Icon(LucideIcons.trash2, size: 14),
             onPressed: onRemove,
           ),
@@ -416,6 +549,79 @@ class _RuleTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Редактор сырого JSON пресета роутинга.
+class _JsonEditorDialog extends StatefulWidget {
+  final String initialJson;
+  const _JsonEditorDialog({required this.initialJson});
+
+  @override
+  State<_JsonEditorDialog> createState() => _JsonEditorDialogState();
+}
+
+class _JsonEditorDialogState extends State<_JsonEditorDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialJson);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => PortDialog(
+    title: const Text('JSON пресета роутинга'),
+    description: const Text(
+      'Поля: name, defaultOutboundTag (proxy/direct/block), rules: [{type: domain|ip, values: [...], outboundTag: proxy|direct|block}]',
+    ),
+    child: SizedBox(
+      width: 520,
+      height: 400,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _controller,
+              maxLines: null,
+              expands: true,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12,
+                color: Color(0xFFE5E5E5),
+              ),
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                hintText: 'JSON',
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              PortButton.outline(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Отмена'),
+              ),
+              const SizedBox(width: 8),
+              PortButton(
+                onPressed: () => Navigator.of(context).pop(_controller.text),
+                child: const Text('Применить'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 String _tagLabel(String outboundTag) => switch (outboundTag) {

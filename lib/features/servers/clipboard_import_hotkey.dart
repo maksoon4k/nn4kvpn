@@ -76,6 +76,9 @@ class _ClipboardImportHotkeyState
         text.startsWith('vless://') ||
         text.startsWith('hysteria2://') ||
         text.startsWith('hy2://') ||
+        text.startsWith('vmess://') ||
+        text.startsWith('trojan://') ||
+        text.startsWith('ss://') ||
         text.startsWith('http://') ||
         text.startsWith('https://');
     if (!looksLikeLink) return;

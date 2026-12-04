@@ -33,7 +33,8 @@ SubscriptionImportResult parseXraySubscription(String rawJson) {
     }
 
     final protocol = proxyOutbound['protocol'] as String?;
-    if (protocol != 'vless' && protocol != 'hysteria') {
+    if (!const {'vless', 'hysteria', 'vmess', 'trojan', 'shadowsocks'}
+        .contains(protocol)) {
       skipped.add(
         ImportSkipped(
           label: name,
@@ -44,9 +45,14 @@ SubscriptionImportResult parseXraySubscription(String rawJson) {
     }
 
     try {
-      final config = protocol == 'vless'
-          ? _parseVlessOutbound(proxyOutbound)
-          : _parseHysteriaOutbound(proxyOutbound);
+      final config = switch (protocol) {
+        'vless' => _parseVlessOutbound(proxyOutbound),
+        'hysteria' => _parseHysteriaOutbound(proxyOutbound),
+        'vmess' => _parseVmessOutbound(proxyOutbound),
+        'trojan' => _parseTrojanOutbound(proxyOutbound),
+        'shadowsocks' => _parseShadowsocksOutbound(proxyOutbound),
+        _ => throw FormatException('Неподдерживаемый протокол: $protocol'),
+      };
       final routingRules = _parseRoutingRules(map['routing']);
       servers.add(
         ImportedServer(name: name, config: config, routingRules: routingRules),
@@ -72,6 +78,8 @@ VlessConfig _parseVlessOutbound(Map<String, dynamic> outbound) {
   final network = switch (networkParam) {
     'tcp' || 'raw' => VlessNetwork.tcp,
     'xhttp' || 'splithttp' => VlessNetwork.xhttp,
+    'ws' || 'websocket' => VlessNetwork.ws,
+    'grpc' => VlessNetwork.grpc,
     _ => throw FormatException('Неподдерживаемый транспорт: $networkParam'),
   };
 
@@ -119,6 +127,13 @@ VlessConfig _parseVlessOutbound(Map<String, dynamic> outbound) {
     xhttpHost: xhttpSettings?['host'] as String?,
     xhttpMode: xhttpSettings?['mode'] as String?,
     xhttpExtra: xhttpExtra?.isEmpty == false ? xhttpExtra : null,
+    grpcServiceName:
+        (streamSettings['grpcSettings'] as Map<String, dynamic>?)?['serviceName']
+            as String?,
+    wsPath:
+        (streamSettings['wsSettings'] as Map<String, dynamic>?)?['path'] as String?,
+    wsHost:
+        (streamSettings['wsSettings'] as Map<String, dynamic>?)?['Host'] as String?,
     pinnedPeerCertSha256: tlsSettings?['pinnedPeerCertSha256'] as String?,
     verifyPeerCertByName: tlsSettings?['verifyPeerCertByName'] as String?,
     alpn: switch (tlsSettings?['alpn']) {
@@ -209,6 +224,102 @@ List<RoutingRule> _parseRoutingRules(dynamic routing) {
     }
   }
   return rules;
+}
+
+VmessConfig _parseVmessOutbound(Map<String, dynamic> outbound) {
+  final settings = outbound['settings'] as Map<String, dynamic>? ?? const {};
+  final vnextList = settings['vnext'] as List?;
+  if (vnextList == null || vnextList.isEmpty) {
+    throw const FormatException('Нет vnext в VMess outbound');
+  }
+  final vnext = vnextList.first as Map<String, dynamic>;
+  final user = (vnext['users'] as List).first as Map<String, dynamic>;
+  final stream = outbound['streamSettings'] as Map<String, dynamic>? ?? const {};
+  final netParam = switch ((stream['method'] ?? stream['network'])?.toString()) {
+    'ws' || 'websocket' => TransportNetwork.ws,
+    'grpc' => TransportNetwork.grpc,
+    'h2' => TransportNetwork.h2,
+    _ => TransportNetwork.tcp,
+  };
+  final tlsSettings = stream['tlsSettings'] as Map<String, dynamic>?;
+  final wsSettings = stream['wsSettings'] as Map<String, dynamic>?;
+  final grpcSettings = stream['grpcSettings'] as Map<String, dynamic>?;
+  return VmessConfig(
+    address: vnext['address'] as String,
+    port: vnext['port'] as int,
+    uuid: user['id'] as String,
+    alterId: user['alterId'] as int? ?? 0,
+    security: user['security'] as String? ?? 'auto',
+    tls: stream['security'] == 'tls',
+    network: netParam,
+    wsPath: wsSettings?['path'] as String?,
+    wsHost: wsSettings?['Host'] as String?,
+    wsHeaders: wsSettings?['headers'] as Map<String, dynamic>?,
+    grpcServiceName: grpcSettings?['serviceName'] as String?,
+    sni: tlsSettings?['serverName'] as String?,
+    fingerprint: tlsSettings?['fingerprint'] as String?,
+    allowInsecure: tlsSettings?['allowInsecure'] as bool? ?? false,
+    alpn: switch (tlsSettings?['alpn']) {
+      List list => list.cast<String>(),
+      String s => [s],
+      _ => null,
+    },
+  );
+}
+
+TrojanConfig _parseTrojanOutbound(Map<String, dynamic> outbound) {
+  final settings = outbound['settings'] as Map<String, dynamic>? ?? const {};
+  final servers = settings['servers'] as List?;
+  if (servers == null || servers.isEmpty) {
+    throw const FormatException('Нет сервера Trojan');
+  }
+  final server = servers.first as Map<String, dynamic>;
+  final stream = outbound['streamSettings'] as Map<String, dynamic>? ?? const {};
+  final netParam = switch ((stream['method'] ?? stream['network'])?.toString()) {
+    'ws' || 'websocket' => TransportNetwork.ws,
+    'grpc' => TransportNetwork.grpc,
+    'h2' => TransportNetwork.h2,
+    _ => TransportNetwork.tcp,
+  };
+  final tlsSettings = stream['tlsSettings'] as Map<String, dynamic>?;
+  final wsSettings = stream['wsSettings'] as Map<String, dynamic>?;
+  final grpcSettings = stream['grpcSettings'] as Map<String, dynamic>?;
+  return TrojanConfig(
+    address: server['address'] as String,
+    port: server['port'] as int,
+    password: server['password'] as String,
+    email: server['email'] as String?,
+    tls: stream['security'] != 'none',
+    network: netParam,
+    wsPath: wsSettings?['path'] as String?,
+    wsHost: wsSettings?['Host'] as String?,
+    wsHeaders: wsSettings?['headers'] as Map<String, dynamic>?,
+    grpcServiceName: grpcSettings?['serviceName'] as String?,
+    sni: tlsSettings?['serverName'] as String?,
+    fingerprint: tlsSettings?['fingerprint'] as String?,
+    allowInsecure: tlsSettings?['allowInsecure'] as bool? ?? false,
+    alpn: switch (tlsSettings?['alpn']) {
+      List list => list.cast<String>(),
+      String s => [s],
+      _ => null,
+    },
+  );
+}
+
+ShadowsocksConfig _parseShadowsocksOutbound(Map<String, dynamic> outbound) {
+  final settings = outbound['settings'] as Map<String, dynamic>? ?? const {};
+  final servers = settings['servers'] as List?;
+  if (servers == null || servers.isEmpty) {
+    throw const FormatException('Нет сервера Shadowsocks');
+  }
+  final server = servers.first as Map<String, dynamic>;
+  return ShadowsocksConfig(
+    address: server['address'] as String,
+    port: server['port'] as int,
+    method: server['method'] as String,
+    password: server['password'] as String,
+    email: server['email'] as String?,
+  );
 }
 
 extension<T> on Iterable<T> {

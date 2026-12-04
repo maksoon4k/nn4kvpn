@@ -54,6 +54,15 @@ String _variantLabel(ServerConfig config) => switch (config) {
   VlessConfig config => _vlessVariantLabel(config),
   Hysteria2Config config =>
     config.obfsPassword == null ? 'Hysteria2' : 'Hysteria2 Obfs',
+  VmessConfig config =>
+    '${switch (config.network) {
+      TransportNetwork.tcp => 'VMess',
+      TransportNetwork.ws => 'VMess WS',
+      TransportNetwork.grpc => 'VMess gRPC',
+      TransportNetwork.h2 => 'VMess H2',
+    }}${config.tls ? ' TLS' : ''}',
+  TrojanConfig config => 'Trojan${config.tls ? ' TLS' : ''}',
+  ShadowsocksConfig config => 'Shadowsocks (${config.method})',
 };
 
 String _vlessVariantLabel(VlessConfig config) {
@@ -61,6 +70,7 @@ String _vlessVariantLabel(VlessConfig config) {
     VlessNetwork.tcp => 'TCP',
     VlessNetwork.xhttp => 'XHTTP',
     VlessNetwork.grpc => 'gRPC',
+    VlessNetwork.ws => 'WS',
   };
   final security = switch (config.security) {
     VlessSecurity.none => null,

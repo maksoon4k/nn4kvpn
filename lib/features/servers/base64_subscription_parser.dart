@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'hysteria2_link_parser.dart';
 import 'import_result.dart';
+import 'popular_protocol_parsers.dart';
 import 'vless_link_parser.dart';
 
 /// Разбирает тело base64-подписки (список ссылок вида `vless://...`/
@@ -36,6 +37,34 @@ SubscriptionImportResult parseBase64Subscription(String body) {
       } on Hysteria2LinkFormatException catch (e) {
         skipped.add(ImportSkipped(label: line, reason: e.message));
       }
+      continue;
+    }
+
+    try {
+      final popular = tryParsePopularLink(line);
+      if (popular != null) {
+        servers.add(ImportedServer(name: popular.name, config: popular.config));
+        continue;
+      }
+    } on PopularLinkFormatException {
+      // Невалидная ссылка популярного протокола — skipped с тем же контрактом,
+      // что и у неподдерживаемых схем: label = схема.
+      final scheme = line.contains('://') ? line.split('://').first : line;
+      skipped.add(
+        ImportSkipped(
+          label: scheme,
+          reason: 'Протокол $scheme:// пока не поддерживается',
+        ),
+      );
+      continue;
+    } on FormatException {
+      final scheme = line.contains('://') ? line.split('://').first : line;
+      skipped.add(
+        ImportSkipped(
+          label: scheme,
+          reason: 'Протокол $scheme:// пока не поддерживается',
+        ),
+      );
       continue;
     }
 

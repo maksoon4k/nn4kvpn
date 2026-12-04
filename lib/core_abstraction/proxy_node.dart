@@ -489,4 +489,17 @@ class ServerGroup extends ProxyNode {
     'strategy': strategy.name,
     'children': children.map((c) => c.toJson()).toList(),
   };
+
+  ServerGroup copyWith({
+    String? name,
+    List<ProxyNode>? children,
+    GroupStrategy? strategy,
+  }) => ServerGroup(
+    id: id,
+    name: name ?? this.name,
+    icon: icon,
+    hidden: hidden,
+    children: children ?? this.children,
+    strategy: strategy ?? this.strategy,
+  );
 }
