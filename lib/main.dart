@@ -18,6 +18,7 @@ import 'features/onboarding/onboarding_flow.dart';
 import 'features/servers/clipboard_import_hotkey.dart';
 import 'features/servers/import_subscription_sheet.dart';
 import 'features/settings/settings_page.dart';
+import 'features/settings/theme_customization.dart';
 import 'features/updates/automatic_update_scheduler.dart';
 import 'features/updates/app_update_controller.dart';
 import 'l10n/app_locale.dart';
@@ -245,16 +246,12 @@ class _FluxAppState extends ConsumerState<FluxApp>
     // Присваивается синхронно перед сборкой поддерева — PortColors/S читают
     // эти статики каждый вызов геттера, отдельный InheritedWidget не нужен
     // (см. widgets/port_ui/port_theme.dart, l10n/app_locale.dart).
-    //
-    // Светлая тема временно залочена на Dark независимо от settings.themeMode
-    // (селектор в настройках тоже залочен, см. settings_page.dart) — светлая
-    // палитра требует визуальной доводки (см. ROADMAP.md, трек 18), пока не
-    // готова. Раскомментировать switch ниже, когда светлую тему доведут.
     PortBrightness.current = switch (settings.themeMode) {
       AppThemeMode.light => Brightness.light,
       AppThemeMode.dark => Brightness.dark,
       AppThemeMode.system => View.of(context).platformDispatcher.platformBrightness,
     };
+    
     AppLocale.effective = switch (settings.language) {
       AppLanguage.ru => AppLanguage.ru,
       AppLanguage.en => AppLanguage.en,
@@ -263,6 +260,25 @@ class _FluxAppState extends ConsumerState<FluxApp>
             ? AppLanguage.ru
             : AppLanguage.en,
     };
+
+    // Watch custom theme tokens and apply them when loaded
+    ref.listen<AsyncValue<Map<String, String>?>>(customThemeTokensProvider, (previous, next) {
+      next.whenData((tokens) {
+        if (tokens != null && tokens.isNotEmpty) {
+          PortColors.setCustomTokens(tokens);
+          PortColors.notifyThemeChanged();
+        } else {
+          PortColors.setCustomTokens(null);
+          PortColors.notifyThemeChanged();
+        }
+      });
+    });
+    
+    // Trigger initial load if custom theme path is set
+    if (settings.customThemePath != null && settings.customThemePath!.isNotEmpty) {
+      // The provider will automatically load the tokens
+      ref.read(customThemeTokensProvider);
+    }
 
     return PortApp(
       navigatorKey: widget.navigatorKey,

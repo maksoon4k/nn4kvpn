@@ -13,42 +13,75 @@ part of 'port_ui.dart';
 abstract final class PortColors {
   static bool get _isLight => PortBrightness.current == Brightness.light;
 
+  // Custom theme token overrides — set by CustomThemeManager when applying a theme.
+  // Keys are token names (e.g., 'background', 'foreground', 'accent', etc.)
+  // Values are hex color strings (e.g., '#FF0A0A0A').
+  static Map<String, String>? _customTokens;
+
+  /// Sets custom theme tokens to override default colors.
+  /// Pass null to clear custom theme and use defaults.
+  /// Call [PortColors.notifyThemeChanged] after setting to trigger UI rebuild.
+  static void setCustomTokens(Map<String, String>? tokens) {
+    _customTokens = tokens;
+  }
+
+  /// Call this after changing custom tokens to trigger UI rebuild.
+  /// The root widget (PortApp) listens to this notifier.
+  static final ValueNotifier<int> themeChangeNotifier = ValueNotifier<int>(0);
+
+  static void notifyThemeChanged() {
+    themeChangeNotifier.value++;
+  }
+
+  static Color _parseHex(String hex) {
+    hex = hex.replaceFirst('#', '');
+    if (hex.length == 6) hex = 'FF$hex';
+    return Color(int.parse(hex, radix: 16));
+  }
+
+  static Color _getToken(String key, Color defaultValue) {
+    if (_customTokens != null && _customTokens!.containsKey(key)) {
+      return _parseHex(_customTokens![key]!);
+    }
+    return defaultValue;
+  }
+
   static Color get background =>
-      _isLight ? const Color(0xFFFFFFFF) : const Color(0xFF0A0A0A);
+      _getToken('background', _isLight ? const Color(0xFFFFFFFF) : const Color(0xFF0A0A0A));
   static Color get foreground =>
-      _isLight ? const Color(0xFF0A0A0A) : const Color(0xFFFAFAFA);
-  static Color get card => _isLight ? const Color(0xFFFFFFFF) : const Color(0xFF171717);
-  static Color get popover => card;
-  static Color get popoverForeground => foreground;
+      _getToken('foreground', _isLight ? const Color(0xFF0A0A0A) : const Color(0xFFFAFAFA));
+  static Color get card => _getToken('card', _isLight ? const Color(0xFFFFFFFF) : const Color(0xFF171717));
+  static Color get popover => _getToken('popover', card);
+  static Color get popoverForeground => _getToken('popoverForeground', foreground);
   static Color get primary =>
-      _isLight ? const Color(0xFF171717) : const Color(0xFFE5E5E5);
+      _getToken('primary', _isLight ? const Color(0xFF171717) : const Color(0xFFE5E5E5));
   static Color get primaryForeground =>
-      _isLight ? const Color(0xFFFAFAFA) : const Color(0xFF171717);
+      _getToken('primaryForeground', _isLight ? const Color(0xFFFAFAFA) : const Color(0xFF171717));
   static Color get secondary =>
-      _isLight ? const Color(0xFFF5F5F5) : const Color(0xFF262626);
+      _getToken('secondary', _isLight ? const Color(0xFFF5F5F5) : const Color(0xFF262626));
   static Color get secondaryForeground =>
-      _isLight ? const Color(0xFF171717) : const Color(0xFFFAFAFA);
-  static Color get muted => _isLight ? const Color(0xFFF5F5F5) : const Color(0xFF262626);
+      _getToken('secondaryForeground', _isLight ? const Color(0xFF171717) : const Color(0xFFFAFAFA));
+  static Color get muted => _getToken('muted', _isLight ? const Color(0xFFF5F5F5) : const Color(0xFF262626));
   static Color get mutedForeground =>
-      _isLight ? const Color(0xFF737373) : const Color(0xFFA1A1A1);
-  static Color get accent => _isLight ? const Color(0xFFE0E0E0) : const Color(0xFF404040);
+      _getToken('mutedForeground', _isLight ? const Color(0xFF737373) : const Color(0xFFA1A1A1));
+  static Color get accent => _getToken('accent', _isLight ? const Color(0xFFE0E0E0) : const Color(0xFF404040));
   static Color get accentForeground =>
-      _isLight ? const Color(0xFF171717) : const Color(0xFFFAFAFA);
+      _getToken('accentForeground', _isLight ? const Color(0xFF171717) : const Color(0xFFFAFAFA));
   static Color get destructive =>
-      _isLight ? const Color(0xFFDC2626) : const Color(0xFFFF6466);
-  static Color get ring => _isLight ? const Color(0xFFA1A1A1) : const Color(0xFF737373);
+      _getToken('destructive', _isLight ? const Color(0xFFDC2626) : const Color(0xFFFF6466));
+  static Color get ring => _getToken('ring', _isLight ? const Color(0xFFA1A1A1) : const Color(0xFF737373));
 
   // --border/--input в CSS хранятся уже С альфой (oklch(1 0 0 / 10%) и
   // /15%). Модификатор Tailwind bg-input/30 делает color-mix(input 30%,
   // transparent) -> итоговая альфа = 0.15 * 0.30, не 30% сама по себе.
   // В светлой теме та же логика, но альфа накладывается на чёрный, а не
   // белый — граница должна быть чуть темнее фона, а не чуть светлее.
-  static Color get border => _isLight
+  static Color get border => _getToken('border', _isLight
       ? const Color.fromRGBO(0, 0, 0, 0.10)
-      : const Color.fromRGBO(255, 255, 255, 0.10);
-  static Color get inputBorder => _isLight
+      : const Color.fromRGBO(255, 255, 255, 0.10));
+  static Color get inputBorder => _getToken('inputBorder', _isLight
       ? const Color.fromRGBO(0, 0, 0, 0.15)
-      : const Color.fromRGBO(255, 255, 255, 0.15);
+      : const Color.fromRGBO(255, 255, 255, 0.15));
 }
 
 /// Типографика shadcn/ui (стандартная документированная шкала —

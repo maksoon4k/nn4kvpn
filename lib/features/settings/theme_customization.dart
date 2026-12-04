@@ -243,6 +243,8 @@ class CustomAccentPreset extends AccentPreset {
 }
 
 /// Виджет-селектор режима темы (системная/светлая/тёмная/кастомные).
+/// Использует строковые значения для корректной работы выпадающего списка:
+/// 'system', 'light', 'dark', 'custom:<theme_name>'
 class ThemeModeSelector extends ConsumerWidget {
   const ThemeModeSelector({super.key});
 
@@ -251,29 +253,25 @@ class ThemeModeSelector extends ConsumerWidget {
     final settings = ref.watch(appSettingsProvider);
     final notifier = ref.read(appSettingsProvider.notifier);
 
-    // Build custom theme options for dropdown
-    final customThemeOptions = settings.customThemeNames.map((name) {
-      return PortSelectOption<AppThemeMode>(
-        value: AppThemeMode.dark, // Custom themes use dark mode base
-        child: Text(name),
-      );
-    }).toList();
+    // Determine current selected value
+    String currentValue;
+    if (settings.customThemePath != null && settings.customThemePath!.isNotEmpty) {
+      currentValue = 'custom:${settings.customThemePath!}';
+    } else {
+      currentValue = settings.themeMode.name; // 'system', 'light', 'dark'
+    }
 
-    // Base options
-    final baseOptions = [
-      PortSelectOption(
-        value: AppThemeMode.system,
-        child: Text('Системная'),
-      ),
-      PortSelectOption(
-        value: AppThemeMode.light,
-        child: Text('Светлая'),
-      ),
-      PortSelectOption(
-        value: AppThemeMode.dark,
-        child: Text('Тёмная'),
-      ),
-      ...customThemeOptions,
+    // Build all options
+    final options = <PortSelectOption<String>>[
+      const PortSelectOption(value: 'system', child: Text('Системная')),
+      const PortSelectOption(value: 'light', child: Text('Светлая')),
+      const PortSelectOption(value: 'dark', child: Text('Тёмная')),
+      ...settings.customThemeNames.map((name) {
+        return PortSelectOption<String>(
+          value: 'custom:$name',
+          child: Text(name),
+        );
+      }),
     ];
 
     return Column(
@@ -281,25 +279,38 @@ class ThemeModeSelector extends ConsumerWidget {
       children: [
         Text('Режим темы', style: PortText.small),
         const SizedBox(height: 8),
-        PortSelect<AppThemeMode>(
-          initialValue: settings.themeMode,
+        PortSelect<String>(
+          initialValue: currentValue,
           onChanged: (value) {
-            if (value != null) {
-              notifier.update((s) => s.copyWith(themeMode: value));
+            if (value == null) return;
+            if (value.startsWith('custom:')) {
+              final themeName = value.substring(7);
+              notifier.update((s) => s.copyWith(
+                themeMode: AppThemeMode.dark,
+                customThemePath: themeName,
+              ));
+            } else {
+              final mode = AppThemeMode.values.firstWhere((m) => m.name == value);
+              notifier.update((s) => s.copyWith(
+                themeMode: mode,
+                customThemePath: null,
+              ));
             }
           },
-          options: baseOptions,
+          options: options,
           selectedOptionBuilder: (context, value) {
-            // Check if it's a custom theme
-            final isCustom = settings.customThemeNames.contains(value.name);
-            if (isCustom) return Text(value.name);
+            if (value.startsWith('custom:')) {
+              return Text(value.substring(7));
+            }
             switch (value) {
-              case AppThemeMode.system:
-                return Text('Системная');
-              case AppThemeMode.light:
-                return Text('Светлая');
-              case AppThemeMode.dark:
-                return Text('Тёмная');
+              case 'system':
+                return const Text('Системная');
+              case 'light':
+                return const Text('Светлая');
+              case 'dark':
+                return const Text('Тёмная');
+              default:
+                return Text(value);
             }
           },
         ),
@@ -492,13 +503,20 @@ class _CustomThemeManagerState extends ConsumerState<CustomThemeManager> {
   String _toHex(Color c) => '#${c.value.toRadixString(16).padLeft(8, '0').substring(2)}';
 
   Future<void> _applyTheme(CustomThemeTokens theme) async {
-    // Применяем сохранённую тему: сохраняем путь и обновляем селектор
+    // Применяем сохранённую тему: сохраняем путь, загружаем токены в PortColors
     if (!mounted) return;
     
     final notifier = ref.read(appSettingsProvider.notifier);
     
+    // Load tokens and apply to PortColors
+    PortColors.setCustomTokens(theme.tokens);
+    PortColors.notifyThemeChanged();
+    
     // Set the custom theme path to trigger theme loading
-    notifier.update((s) => s.copyWith(customThemePath: theme.name));
+    notifier.update((s) => s.copyWith(
+      themeMode: AppThemeMode.dark,
+      customThemePath: theme.name,
+    ));
     
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Тема "${theme.name}" применена')),
