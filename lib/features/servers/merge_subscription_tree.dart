@@ -196,7 +196,10 @@ ServerLeaf _mergeLeaf(ServerLeaf old, ServerLeaf fresh) {
   return ServerLeaf(
     id: old.id,
     name: fresh.name,
-    icon: fresh.icon,
+    // Пользовательская иконка — локальный выбор, не перезаписывается
+    // данными подписки при рефреше (аналогично hidden/selection).
+    icon: old.iconPath != null || old.icon != null ? old.icon : fresh.icon,
+    iconPath: old.iconPath,
     hidden: old.hidden,
     variants: variants,
     selection: selection,

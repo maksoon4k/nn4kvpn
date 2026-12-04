@@ -16,6 +16,7 @@ import 'core_abstraction/app_settings_provider.dart';
 import 'features/connection/connection_screen.dart';
 import 'features/onboarding/onboarding_flow.dart';
 import 'features/servers/clipboard_import_hotkey.dart';
+import 'features/servers/server_icon.dart';
 import 'features/servers/import_subscription_sheet.dart';
 import 'features/settings/settings_page.dart';
 import 'features/settings/theme_customization.dart';
@@ -25,6 +26,22 @@ import 'l10n/app_locale.dart';
 import 'widgets/port_ui/port_ui.dart';
 
 final _navigatorKey = GlobalKey<NavigatorState>();
+
+/// Применяет выбранный стиль окна к нативному заголовку.
+/// [WindowStyle.custom] — скрытый системный заголовок и наш AppTitleBar;
+/// [WindowStyle.native]/[WindowStyle.system] — нативная рамка ОС.
+Future<void> applyWindowStyle(WindowStyle style) async {
+  if (!Platform.isWindows && !Platform.isMacOS) return;
+  try {
+    await windowManager.setTitleBarStyle(
+      style == WindowStyle.custom
+          ? TitleBarStyle.hidden
+          : TitleBarStyle.normal,
+    );
+  } catch (_) {
+    // Платформа не поддерживает смену стиля на лету — оставляем как есть.
+  }
+}
 
 void main(List<String> args) async {
   // Android-ветка ниже дёргает platform channel (см. deep_link.dart) —
@@ -82,18 +99,24 @@ void main(List<String> args) async {
   // против прежних 760×480, чтобы окно можно было вручную ужать до
   // мобильных пропорций и проверить адаптивную раскладку прямо на Windows
   // resize'ом — см. ROADMAP.md, трек 16.
-  const windowOptions = WindowOptions(
-    size: Size(960, 620),
-    minimumSize: Size(320, 480),
-    center: true,
-    titleBarStyle: TitleBarStyle.hidden,
-  );
-
   // Явный контейнер (вместо неявного из голого ProviderScope) — обработчики
   // кликов по иконке трея (`tray.dart`) живут вне дерева виджетов и не
   // могут получить WidgetRef, но могут читать/писать через этот же
   // контейнер.
   final container = ProviderContainer();
+
+  // Стиль окна читается до запуска — иначе первый кадр мигнёт не тем
+  // заголовком. `custom` = скрытый системный + наш AppTitleBar, остальные
+  // варианты = нативная рамка ОС.
+  final initialWindowStyle = container.read(appSettingsProvider).windowStyle;
+  final windowOptions = WindowOptions(
+    size: Size(960, 620),
+    minimumSize: Size(320, 480),
+    center: true,
+    titleBarStyle: initialWindowStyle == WindowStyle.custom
+        ? TitleBarStyle.hidden
+        : TitleBarStyle.normal,
+  );
 
   runApp(
     UncontrolledProviderScope(
@@ -252,6 +275,10 @@ class _FluxAppState extends ConsumerState<FluxApp>
       AppThemeMode.system => View.of(context).platformDispatcher.platformBrightness,
     };
     
+    // Стиль иконок серверов — см. ServerIconStyle (тот же паттерн, что
+    // PortBrightness.current): обновляется здесь при каждой перестройке.
+    ServerIconStyle.current = settings.iconStyle;
+
     AppLocale.effective = switch (settings.language) {
       AppLanguage.ru => AppLanguage.ru,
       AppLanguage.en => AppLanguage.en,
@@ -276,6 +303,13 @@ class _FluxAppState extends ConsumerState<FluxApp>
         accent.accentForegroundFor(PortBrightness.current),
       );
     }
+
+    // Стиль окна меняется сразу, без перезапуска.
+    ref.listen(appSettingsProvider, (previous, next) {
+      if (previous?.windowStyle != next.windowStyle) {
+        unawaited(applyWindowStyle(next.windowStyle));
+      }
+    });
 
     // Watch custom theme tokens and apply them when loaded
     ref.listen<AsyncValue<Map<String, String>?>>(customThemeTokensProvider, (previous, next) {
@@ -319,7 +353,8 @@ class _FluxAppState extends ConsumerState<FluxApp>
               // так что тайтлбар не нужен и как единственный путь туда —
               // на мобильной раскладке ConnectionScreen сама даёт плавающую
               // кнопку настроек (`onOpenSettings`).
-              if (!Platform.isAndroid)
+              if (!Platform.isAndroid &&
+                  settings.windowStyle == WindowStyle.custom)
                 AppTitleBar(
                   settingsOpen: _settingsOpen,
                   onToggleSettings: () => setState(() {

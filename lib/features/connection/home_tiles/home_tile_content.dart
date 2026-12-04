@@ -107,7 +107,7 @@ class _ServerInfoContent extends StatelessWidget {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ServerIcon(icon: leaf.icon, size: 22),
+          ServerIcon(icon: leaf.icon, iconPath: leaf.iconPath, size: 22),
           const SizedBox(width: 6),
           Flexible(
             child: Text(leaf.name, style: PortText.small, overflow: TextOverflow.ellipsis),
@@ -119,7 +119,7 @@ class _ServerInfoContent extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ServerIcon(icon: leaf.icon, size: 26),
+        ServerIcon(icon: leaf.icon, iconPath: leaf.iconPath, size: 26),
         const SizedBox(width: 8),
         Flexible(
           child: Column(
@@ -150,7 +150,7 @@ class _ServerIconContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final leaf = this.leaf;
     if (leaf == null) return const SizedBox.shrink();
-    return ServerIcon(icon: leaf.icon, size: 24);
+    return ServerIcon(icon: leaf.icon, iconPath: leaf.iconPath, size: 24);
   }
 }
 

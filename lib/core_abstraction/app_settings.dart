@@ -302,7 +302,7 @@ final String tunCustomDnsServer;
     this.customThemePath,
     this.customThemeNames = const [],
     this.iconStyle = IconStyle.system,
-    this.windowStyle = WindowStyle.system,
+    this.windowStyle = WindowStyle.custom,
     this.pingMode = PingMode.viaProxy,
     this.pingTestUrl = _defaultPingTestUrl,
     this.pingViaProxyStyle = ViaProxyPingStyle.double,
@@ -367,7 +367,7 @@ final String tunCustomDnsServer;
     windowStyle: _enumFromJson(
       WindowStyle.values,
       json['windowStyle'],
-      WindowStyle.system,
+      WindowStyle.custom,
     ),
     pingMode: _enumFromJson(
       PingMode.values,

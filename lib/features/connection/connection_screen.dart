@@ -421,7 +421,11 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ServerIcon(icon: leaf.icon, size: 16),
+                ServerIcon(
+                  icon: leaf.icon,
+                  iconPath: leaf.iconPath,
+                  size: 16,
+                ),
                 const SizedBox(width: 6),
                 Text(leaf.name, style: PortText.small),
               ],

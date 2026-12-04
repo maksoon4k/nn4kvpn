@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/safe_app_exit.dart';
 import '../../core_abstraction/app_settings_provider.dart';
 import '../../widgets/port_ui/port_ui.dart';
+import 'tools/doom_game.dart';
 import 'tools/minecraft_tool.dart';
 import 'tools/minesweeper_tool.dart';
 import 'tools/recorder_tool.dart';
@@ -98,7 +99,12 @@ class _ParodyToolsMenuState extends ConsumerState<ParodyToolsMenu> {
       _ToolEntry(
         'DOOM',
         Icons.sports_esports,
-        () => _show('DOOM, но в VPN', const _Doom()),
+        () => _show(
+          'DOOM',
+          const DoomGame(),
+          maxWidth: 620,
+          description: 'Рейкастер-FPS в духе классического DOOM. WASD — идти, ←/→ — поворот, Space — стрелять.',
+        ),
       ),
       _ToolEntry(
         'Калькулятор',
@@ -453,92 +459,6 @@ class _BeamClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_BeamClipper old) => old.openness != openness;
-}
-
-class _Doom extends StatefulWidget {
-  const _Doom();
-  @override
-  State<_Doom> createState() => _DoomState();
-}
-
-class _DoomState extends State<_Doom> {
-  int _health = 100;
-  int _demons = 6;
-  int _wave = 1;
-  int _score = 0;
-  int _medkits = 2;
-  void _fire() => setState(() {
-    if (_demons == 0) return;
-    _demons--;
-    _score += 10;
-    _health = math.max(1, _health - 3).toInt();
-  });
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Container(
-        constraints: const BoxConstraints(minHeight: 145),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1A0A0A),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'D O O M  //  VPN edition',
-              style: TextStyle(letterSpacing: 2, color: Color(0xFFFF6A45)),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              _demons == 0
-                  ? 'Сеть очищена. Демоны разлогинились.'
-                  : 'В туннеле замечено демонов: $_demons',
-            ),
-            Text('Здоровье роутера: $_health%', style: PortText.muted),
-            Text('Волна: $_wave · Очки: $_score', style: PortText.muted),
-          ],
-        ),
-      ),
-      const SizedBox(height: 12),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          PortButton(
-            key: const ValueKey('doom-fire'),
-            leading: const Icon(Icons.gps_fixed),
-            onPressed: _demons == 0 ? null : _fire,
-            child: const Text('ПЫЩ'),
-          ),
-          PortButton.outline(
-            key: const ValueKey('doom-medkit'),
-            onPressed: _health == 100 || _medkits == 0
-                ? null
-                : () => setState(() {
-                    _health = math.min(100, _health + 15);
-                    _medkits--;
-                  }),
-            child: Text('Аптечка ($_medkits)'),
-          ),
-          PortButton.outline(
-            key: const ValueKey('doom-next-wave'),
-            onPressed: _demons != 0
-                ? null
-                : () => setState(() {
-                    _wave++;
-                    _demons = math.min(20, 5 + _wave);
-                    _medkits = 2;
-                  }),
-            child: const Text('Новая волна'),
-          ),
-        ],
-      ),
-    ],
-  );
 }
 
 class _Calculator extends StatefulWidget {

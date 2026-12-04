@@ -1,59 +1,142 @@
-import 'package:country_flags/country_flags.dart';
-import 'package:flutter/widgets.dart';
+import 'dart:io';
 
+import 'package:country_flags/country_flags.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' show Icons;
+import 'package:flutter/widgets.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../core_abstraction/app_settings.dart';
 import '../../widgets/port_ui/port_ui.dart';
 import 'flag_emoji.dart';
 
-/// Круглая иконка сервера: если [icon] — эмодзи-флаг, рисуем его картинкой
-/// через `country_flags` (см. flag_emoji.dart, почему не просто Text);
-/// иначе показываем эмодзи как есть (обычные эмодзи Windows рисует
-/// нормально) в кружке того же размера.
+/// Глобальный стиль иконок серверов. Ставится в main.dart из
+/// `AppSettings.iconStyle` — тот же паттерн, что `PortBrightness.current`:
+/// не тянет ProviderScope в низкоуровневые виджеты.
+abstract final class ServerIconStyle {
+  static IconStyle current = IconStyle.system;
+}
+
+/// Круглая иконка сервера:
+/// 1. [iconPath] — пользовательская картинка (приоритет);
+/// 2. эмодзи-флаг — картинка через `country_flags` (только в стиле system;
+///    в остальных стилях показывается стилизованный глиф);
+/// 3. произвольный эмодзи — в стиле `custom` показывается как есть, в
+///    остальных стилях заменяется на глиф соответствующего набора.
 class ServerIcon extends StatelessWidget {
   final String? icon;
+  final String? iconPath;
   final double size;
 
-  const ServerIcon({super.key, required this.icon, this.size = 26});
+  const ServerIcon({
+    super.key,
+    required this.icon,
+    this.iconPath,
+    this.size = 26,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final isoCode = isoCodeFromFlagEmoji(icon);
-    if (isoCode != null) {
+    final path = iconPath;
+    if (path != null && path.isNotEmpty) {
+      return ClipOval(
+        child: Image.file(
+          File(path),
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _glyph(context, icon),
+        ),
+      );
+    }
+    return _glyph(context, icon);
+  }
+
+  Widget _glyph(BuildContext context, String? value) {
+    final style = ServerIconStyle.current;
+    final iso = isoCodeFromFlagEmoji(value);
+
+    if (style == IconStyle.system && iso != null) {
       return CountryFlag.fromCountryCode(
-        isoCode,
+        iso,
         theme: ImageTheme(shape: const Circle(), width: size, height: size),
       );
     }
+    if (style == IconStyle.custom || style == IconStyle.system) {
+      // Системный стиль = как раньше: флаги картинкой, остальные эмодзи
+      // текстом; custom — всегда пользовательский эмодзи как есть.
+      return _bubble(_CenteredGlyph(glyph: value ?? '🌐', fontSize: size * 0.5));
+    }
 
-    return Container(
-      width: size,
-      height: size,
-      // Clip.none по умолчанию — если у глифа эмодзи-шрифта визуальный
-      // размер заметно больше номинального fontSize (обычное дело для
-      // цветных эмодзи), он раньше просто вылезал за пределы кружка,
-      // необрезанным.
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: PortColors.background,
-        border: Border.all(color: PortColors.border),
-      ),
-      child: _CenteredGlyph(glyph: icon ?? '🌐', fontSize: size * 0.5),
-    );
+    // Стилизованный глиф: material / cupertino / fluent.
+    final iconData = _styledIconData(value, iso != null, style);
+    return _bubble(Icon(iconData, size: size * 0.62, color: PortColors.foreground));
+  }
+
+  Widget _bubble(Widget child) => Container(
+    width: size,
+    height: size,
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: PortColors.background,
+      border: Border.all(color: PortColors.border),
+    ),
+    child: Center(child: child),
+  );
+
+  IconData _styledIconData(String? value, bool isFlag, IconStyle style) {
+    final kind = _glyphKind(value, isFlag);
+    return switch (style) {
+      IconStyle.cupertino => switch (kind) {
+        _GlyphKind.flag => CupertinoIcons.flag_fill,
+        _GlyphKind.flame => CupertinoIcons.flame_fill,
+        _GlyphKind.star => CupertinoIcons.star_fill,
+        _GlyphKind.lock => CupertinoIcons.lock_fill,
+        _GlyphKind.game => CupertinoIcons.game_controller_solid,
+        _GlyphKind.rocket => CupertinoIcons.rocket_fill,
+        _ => CupertinoIcons.globe,
+      },
+      IconStyle.fluent => switch (kind) {
+        _GlyphKind.flag => LucideIcons.flag,
+        _GlyphKind.flame => LucideIcons.flame,
+        _GlyphKind.star => LucideIcons.star,
+        _GlyphKind.lock => LucideIcons.lock,
+        _GlyphKind.game => LucideIcons.gamepad2,
+        _GlyphKind.rocket => LucideIcons.rocket,
+        _ => LucideIcons.globe,
+      },
+      _ => switch (kind) {
+        _GlyphKind.flag => Icons.flag,
+        _GlyphKind.flame => Icons.local_fire_department,
+        _GlyphKind.star => Icons.star,
+        _GlyphKind.lock => Icons.lock,
+        _GlyphKind.game => Icons.sports_esports,
+        _GlyphKind.rocket => Icons.rocket_launch,
+        _ => Icons.public,
+      },
+    };
   }
 }
 
+enum _GlyphKind { globe, flag, flame, star, lock, game, rocket }
+
+_GlyphKind _glyphKind(String? value, bool isFlag) {
+  if (isFlag) return _GlyphKind.flag;
+  return switch (value) {
+    '🔥' => _GlyphKind.flame,
+    '⭐' || '🌟' => _GlyphKind.star,
+    '🔒' || '🔐' => _GlyphKind.lock,
+    '🎮' => _GlyphKind.game,
+    '🚀' => _GlyphKind.rocket,
+    _ => _GlyphKind.globe,
+  };
+}
+
 /// `Alignment.center`/`textAlign` центрируют БОКС строки (ascent+descent
-/// шрифта, обычно заметно выше самого `fontSize` — это "лидинг", воздух
-/// сверху/снизу глифа), а не реальные границы глифа — у эмодзи-шрифтов
-/// лидинг распределён неравномерно между ascent/descent, из-за чего глиф
-/// визуально едет от геометрического центра кружка. Две первые попытки
-/// (`StrutStyle(forceStrutHeight: true)`, потом ручной сдвиг по
-/// `TextPainter.getBoxesForSelection`) не помогли — `getBoxesForSelection`
-/// тоже мерит бокс по метрикам строки, а не по чернильным границам глифа,
-/// так что оказывался тем же самым боксом с тем же центром.
-/// `TextHeightBehavior(applyHeightToFirstAscent/LastDescent: false)` —
-/// официальный API Flutter именно для этого: убирает лидинг совсем, высота
-/// строки становится строго `fontSize`, без асимметрии ascent/descent.
+/// шрифта), а не реальные границы глифа. `TextHeightBehavior` убирает лидинг.
 class _CenteredGlyph extends StatelessWidget {
   final String glyph;
   final double fontSize;
@@ -62,14 +145,12 @@ class _CenteredGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Text(
-        glyph,
-        style: TextStyle(fontSize: fontSize, height: 1),
-        textHeightBehavior: const TextHeightBehavior(
-          applyHeightToFirstAscent: false,
-          applyHeightToLastDescent: false,
-        ),
+    return Text(
+      glyph,
+      style: TextStyle(fontSize: fontSize, height: 1),
+      textHeightBehavior: const TextHeightBehavior(
+        applyHeightToFirstAscent: false,
+        applyHeightToLastDescent: false,
       ),
     );
   }

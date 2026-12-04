@@ -124,6 +124,113 @@ class CoreConfigController extends Notifier<CoreConfig> {
     );
   }
 
+  /// Дублирует сервер [leafId] (в том же дереве/группе), выдавая новые id
+  /// листу и всем вариантам. Имя получает суффикс «(копия)».
+  void duplicateServer(String leafId) {
+    _update((config) {
+      ServerLeaf? source;
+      for (final node in _findGroups([
+        ...config.standaloneNodes,
+        ...config.subscriptions.map((s) => s.root),
+      ])) {
+        if (node is ServerLeaf && node.id == leafId) source = node;
+      }
+      if (source == null) return config;
+
+      final newLeaf = ServerLeaf(
+        id: const Uuid().v4(),
+        name: '${source.name} (копия)',
+        icon: source.icon,
+        hidden: source.hidden,
+        variants: source.variants
+            .map(
+              (v) => ConnectionVariant(
+                id: const Uuid().v4(),
+                label: v.label,
+                config: v.config,
+              ),
+            )
+            .toList(),
+        selection: const AutoVariantSelection(),
+        routingRules: source.routingRules,
+      );
+      return CoreConfig(
+        schemaVersion: config.schemaVersion,
+        subscriptions: config.subscriptions
+            .map((s) => s.copyWith(root: _insertAfterLeaf(s.root, leafId, newLeaf)))
+            .toList(),
+        standaloneNodes: _insertAfterLeafList(config.standaloneNodes, leafId, newLeaf),
+        routingPresets: config.routingPresets,
+      );
+    });
+  }
+
+  /// Удаляет сервер [leafId] из любого дерева.
+  void deleteServer(String leafId) {
+    _update((config) => CoreConfig(
+      schemaVersion: config.schemaVersion,
+      subscriptions: config.subscriptions
+          .map((s) => s.copyWith(root: _removeLeafFromTree(s.root, leafId)))
+          .toList(),
+      standaloneNodes: _removeLeafFromTreeList(config.standaloneNodes, leafId),
+      routingPresets: config.routingPresets,
+    ));
+  }
+
+  /// Переименовывает сервер [leafId].
+  void renameServer(String leafId, String name) {
+    _update((config) => CoreConfig(
+      schemaVersion: config.schemaVersion,
+      subscriptions: config.subscriptions
+          .map((s) => s.copyWith(root: _renameLeafInTree(s.root, leafId, name)))
+          .toList(),
+      standaloneNodes: config.standaloneNodes
+          .map((n) => _renameLeafInTree(n, leafId, name))
+          .toList(),
+      routingPresets: config.routingPresets,
+    ));
+  }
+
+  /// Устанавливает свою иконку серверу (эмодзи и/или путь к картинке).
+  void setServerIcon(
+    String leafId, {
+    String? icon,
+    String? iconPath,
+    bool clearIcon = false,
+    bool clearIconPath = false,
+  }) {
+    _update((config) => CoreConfig(
+      schemaVersion: config.schemaVersion,
+      subscriptions: config.subscriptions
+          .map(
+            (s) => s.copyWith(
+              root: _setLeafIconInTree(
+                s.root,
+                leafId,
+                icon,
+                iconPath,
+                clearIcon,
+                clearIconPath,
+              ),
+            ),
+          )
+          .toList(),
+      standaloneNodes: config.standaloneNodes
+          .map(
+            (n) => _setLeafIconInTree(
+              n,
+              leafId,
+              icon,
+              iconPath,
+              clearIcon,
+              clearIconPath,
+            ),
+          )
+          .toList(),
+      routingPresets: config.routingPresets,
+    ));
+  }
+
   /// Создаёт пользовательскую папку в standalone-списке серверов.
   void addStandaloneGroup(String name) {
     _update((config) => CoreConfig(
@@ -415,6 +522,97 @@ Iterable<ServerLeaf> _findLeaves(List<ProxyNode> nodes) sync* {
     if (node is ServerLeaf) yield node;
     if (node is ServerGroup) yield* _findLeaves(node.children);
   }
+}
+
+/// Вставляет [insert] сразу после листа [leafId] в дереве.
+ProxyNode _insertAfterLeaf(ProxyNode node, String leafId, ServerLeaf insert) {
+  if (node is ServerGroup) {
+    final children = <ProxyNode>[];
+    for (final child in node.children) {
+      children.add(child);
+      if (child is ServerLeaf && child.id == leafId) children.add(insert);
+    }
+    return node.copyWith(children: children);
+  }
+  return node;
+}
+
+List<ProxyNode> _insertAfterLeafList(
+  List<ProxyNode> nodes,
+  String leafId,
+  ServerLeaf insert,
+) {
+  final result = <ProxyNode>[];
+  for (final node in nodes) {
+    result.add(_insertAfterLeaf(node, leafId, insert));
+    if (node is ServerLeaf && node.id == leafId) result.add(insert);
+  }
+  return result;
+}
+
+/// Убирает лист [leafId] из дерева.
+ProxyNode _removeLeafFromTree(ProxyNode node, String leafId) {
+  if (node is ServerGroup) {
+    return node.copyWith(
+      children: _removeLeafFromTreeList(node.children, leafId),
+    );
+  }
+  return node;
+}
+
+List<ProxyNode> _removeLeafFromTreeList(List<ProxyNode> nodes, String leafId) =>
+    nodes
+        .where((n) => !(n is ServerLeaf && n.id == leafId))
+        .map((n) => _removeLeafFromTree(n, leafId))
+        .toList();
+
+/// Переименовывает лист [leafId] в дереве.
+ProxyNode _renameLeafInTree(ProxyNode node, String leafId, String name) {
+  if (node is ServerLeaf && node.id == leafId) return node.copyWith(name: name);
+  if (node is ServerGroup) {
+    return node.copyWith(
+      children: node.children
+          .map((c) => _renameLeafInTree(c, leafId, name))
+          .toList(),
+    );
+  }
+  return node;
+}
+
+/// Устанавливает иконку листу [leafId] в дереве.
+ProxyNode _setLeafIconInTree(
+  ProxyNode node,
+  String leafId,
+  String? icon,
+  String? iconPath,
+  bool clearIcon,
+  bool clearIconPath,
+) {
+  if (node is ServerLeaf && node.id == leafId) {
+    return node.copyWith(
+      icon: icon,
+      iconPath: iconPath,
+      clearIcon: clearIcon,
+      clearIconPath: clearIconPath,
+    );
+  }
+  if (node is ServerGroup) {
+    return node.copyWith(
+      children: node.children
+          .map(
+            (c) => _setLeafIconInTree(
+              c,
+              leafId,
+              icon,
+              iconPath,
+              clearIcon,
+              clearIconPath,
+            ),
+          )
+          .toList(),
+    );
+  }
+  return node;
 }
 
 /// Убирает узел [nodeId] из standalone-дерева (рекурсивно).

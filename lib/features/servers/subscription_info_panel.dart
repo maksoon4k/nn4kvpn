@@ -263,7 +263,11 @@ class _SubscriptionInfoPanelState extends ConsumerState<SubscriptionInfoPanel> {
                     padding: const EdgeInsets.symmetric(vertical: 3),
                     child: Row(
                       children: [
-                        ServerIcon(icon: leaf.icon, size: 20),
+                        ServerIcon(
+                          icon: leaf.icon,
+                          iconPath: leaf.iconPath,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(

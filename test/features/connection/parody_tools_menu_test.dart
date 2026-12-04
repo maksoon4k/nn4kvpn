@@ -125,7 +125,7 @@ void main() {
       for (final tool in [
         ('Фонарик', 'flashlight-color', 'Неоновый луч'),
         ('Магнитофон', 'recorder-play', 'Пауза'),
-        ('DOOM', 'doom-fire', 'В туннеле замечено демонов: 5'),
+        ('DOOM', 'doom-reload', 'ПЕРЕЗАРЯДКА'),
         ('Калькулятор', 'calculator-key-7', '77'),
         ('Minecraft', 'minecraft-day-night', 'Сделать день'),
         ('Сапёр', 'minesweeper-flags', 'Режим: флаги'),
@@ -196,27 +196,24 @@ void main() {
     await closeTool(tester);
   });
 
-  testWidgets('DOOM has shots, medkits, score and successive waves', (
-    tester,
-  ) async {
+  testWidgets('DOOM is a real playable raycaster FPS', (tester) async {
     await openTool(tester, 'DOOM');
+    // Rendered 3D view + HUD + controls.
+    expect(find.byType(CustomPaint), findsWidgets);
+    expect(find.textContaining('HP '), findsOneWidget);
+    expect(find.textContaining('AMMO '), findsOneWidget);
+    expect(find.textContaining('Волна 1'), findsOneWidget);
+
+    final ammoBefore = tester
+        .widget<Text>(find.textContaining('AMMO '))
+        .data;
     await tapKey(tester, 'doom-fire');
-    expect(find.text('В туннеле замечено демонов: 5'), findsOneWidget);
-    await tapKey(tester, 'doom-medkit');
-    expect(find.text('Здоровье роутера: 100%'), findsOneWidget);
-    for (var shot = 0; shot < 5; shot++) {
-      await tapKey(tester, 'doom-fire');
-    }
-    expect(find.text('Волна: 1 · Очки: 60'), findsOneWidget);
-    expect(
-      tester
-          .widget<PortButton>(find.byKey(const ValueKey('doom-fire')))
-          .onPressed,
-      isNull,
-    );
-    await tapKey(tester, 'doom-next-wave');
-    expect(find.text('Волна: 2 · Очки: 60'), findsOneWidget);
-    expect(find.text('В туннеле замечено демонов: 7'), findsOneWidget);
+    final ammoAfter = tester.widget<Text>(find.textContaining('AMMO ')).data;
+    expect(ammoAfter, isNot(ammoBefore));
+
+    await tapKey(tester, 'doom-reload');
+    expect(find.text('ПЕРЕЗАРЯДКА'), findsOneWidget);
+
     await closeTool(tester);
   });
 

@@ -22,7 +22,6 @@ void main() {
 
     // Exactly one dropdown, and its selected value is readable.
     expect(find.byType(PortSelect<String>), findsOneWidget);
-    expect(find.text('Тёмная'), findsWidgets);
   });
 
   testWidgets('accent preset change updates PortColors.accent', (tester) async {

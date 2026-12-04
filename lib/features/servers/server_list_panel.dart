@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -13,6 +14,7 @@ import '../ping/ping_all.dart';
 import '../ping/ping_cache.dart';
 import '../ping/pick_best_by_latency.dart';
 import 'filter_hidden_nodes.dart';
+import 'custom_server_icon_storage.dart';
 import 'flatten_leaves.dart';
 import 'import_subscription_sheet.dart';
 import 'proxy_tree_list.dart';
@@ -104,6 +106,62 @@ class ServerListContent extends ConsumerWidget {
 
     void onHideLeaf(String leafId) {
       ref.read(coreConfigProvider.notifier).setHidden(leafId, true);
+    }
+
+    final controller = ref.read(coreConfigProvider.notifier);
+
+    Future<void> onRenameLeaf(String leafId) async {
+      final current = flattenAllLeaves(ref.read(coreConfigProvider))
+          .where((l) => l.id == leafId)
+          .firstOrNull;
+      final name = await showSimpleTextDialog(
+        context,
+        title: 'Переименовать сервер',
+        placeholder: current?.name ?? 'Имя сервера',
+      );
+      if (name == null || name.trim().isEmpty || !context.mounted) return;
+      controller.renameServer(leafId, name.trim());
+    }
+
+    Future<void> onSetLeafIcon(String leafId) async {
+      final icon = await showSimpleTextDialog(
+        context,
+        title: 'Иконка сервера (эмодзи)',
+        placeholder: 'Например: 🔥 или ⭐',
+      );
+      if (icon == null || !context.mounted) return;
+      controller.setServerIcon(
+        leafId,
+        icon: icon.trim().isEmpty ? null : icon.trim(),
+        clearIcon: icon.trim().isEmpty,
+        clearIconPath: true,
+      );
+    }
+
+    Future<void> onSetLeafIconFile(String leafId) async {
+      final picked = await FilePicker.pickFile(type: FileType.image);
+      if (picked == null || picked.path == null || !context.mounted) return;
+      final path = await importServerIcon(picked.path!);
+      if (!context.mounted) return;
+      controller.setServerIcon(
+        leafId,
+        iconPath: path,
+        clearIconPath: false,
+      );
+    }
+
+    Future<void> onRemoveGroup(String groupId) async {
+      controller.removeGroup(groupId);
+    }
+
+    Future<void> onRenameGroup(String groupId) async {
+      final name = await showSimpleTextDialog(
+        context,
+        title: 'Переименовать папку',
+        placeholder: 'Имя папки',
+      );
+      if (name == null || name.trim().isEmpty || !context.mounted) return;
+      controller.renameGroup(groupId, name.trim());
     }
 
     // Информация о подписке — всегда всплывающая поверх главного экрана, не
@@ -248,6 +306,18 @@ class ServerListContent extends ConsumerWidget {
                           onSelectVariant: onSelectVariant,
                           onPingLeaf: onPingLeaf,
                           onPingGroup: onPingGroup,
+                          onRenameLeaf: onRenameLeaf,
+                          onDuplicateLeaf: controller.duplicateServer,
+                          onDeleteLeaf: controller.deleteServer,
+                          onSetLeafIcon: onSetLeafIcon,
+                          onSetLeafIconFile: onSetLeafIconFile,
+                          onClearLeafIcon: (id) => controller.setServerIcon(
+                            id,
+                            clearIcon: true,
+                            clearIconPath: true,
+                          ),
+                          onRenameGroup: onRenameGroup,
+                          onRemoveGroup: onRemoveGroup,
                           latencyForLeaf: (id) => pingCache[id]?.latencyMs,
                           pingingLeafIds: pingingLeafIds,
                           parentGroupId: standaloneParentId,
@@ -275,6 +345,18 @@ class ServerListContent extends ConsumerWidget {
                           onHideLeaf: onHideLeaf,
                           onPingLeaf: onPingLeaf,
                           onPingGroup: onPingGroup,
+                          onRenameLeaf: onRenameLeaf,
+                          onDuplicateLeaf: controller.duplicateServer,
+                          onDeleteLeaf: controller.deleteServer,
+                          onSetLeafIcon: onSetLeafIcon,
+                          onSetLeafIconFile: onSetLeafIconFile,
+                          onClearLeafIcon: (id) => controller.setServerIcon(
+                            id,
+                            clearIcon: true,
+                            clearIconPath: true,
+                          ),
+                          onRenameGroup: onRenameGroup,
+                          onRemoveGroup: onRemoveGroup,
                           latencyForLeaf: (id) => pingCache[id]?.latencyMs,
                           pingingLeafIds: pingingLeafIds,
                           parentGroupId: subscription.root.id,

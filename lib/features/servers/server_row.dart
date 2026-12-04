@@ -26,6 +26,12 @@ class ServerRow extends StatefulWidget {
   final int? latencyMs;
   final bool pinging;
   final VoidCallback? onPing;
+  final VoidCallback? onRename;
+  final VoidCallback? onDuplicate;
+  final VoidCallback? onDelete;
+  final VoidCallback? onSetIcon;
+  final VoidCallback? onSetIconFile;
+  final VoidCallback? onClearIcon;
 
   const ServerRow({
     super.key,
@@ -39,6 +45,12 @@ class ServerRow extends StatefulWidget {
     this.latencyMs,
     this.pinging = false,
     this.onPing,
+    this.onRename,
+    this.onDuplicate,
+    this.onDelete,
+    this.onSetIcon,
+    this.onSetIconFile,
+    this.onClearIcon,
   });
 
   @override
@@ -68,6 +80,50 @@ class _ServerRowState extends State<ServerRow> {
           leading: const Icon(LucideIcons.eyeOff, size: 14),
           onPressed: widget.onHide,
           child: Text(S.hide),
+        ),
+      if (widget.onRename != null)
+        PortContextMenuItem(
+          leading: const Icon(LucideIcons.pencil, size: 14),
+          onPressed: widget.onRename,
+          child: const Text('Переименовать'),
+        ),
+      if (widget.onSetIcon != null || widget.onSetIconFile != null)
+        PortContextMenuItem(
+          leading: const Icon(LucideIcons.image, size: 14),
+          child: const Text('Своя иконка'),
+          submenu: [
+            if (widget.onSetIcon != null)
+              PortContextMenuItem(
+                leading: const Icon(LucideIcons.smile, size: 14),
+                onPressed: widget.onSetIcon,
+                child: const Text('Эмодзи'),
+              ),
+            if (widget.onSetIconFile != null)
+              PortContextMenuItem(
+                leading: const Icon(LucideIcons.imagePlus, size: 14),
+                onPressed: widget.onSetIconFile,
+                child: const Text('Картинка из файла'),
+              ),
+            if (widget.onClearIcon != null)
+              PortContextMenuItem(
+                leading: const Icon(LucideIcons.eraser, size: 14),
+                onPressed: widget.onClearIcon,
+                child: const Text('Сбросить иконку'),
+              ),
+          ],
+        ),
+      if (widget.onDuplicate != null)
+        PortContextMenuItem(
+          leading: const Icon(LucideIcons.copy, size: 14),
+          onPressed: widget.onDuplicate,
+          child: const Text('Дублировать'),
+        ),
+      if (widget.onDelete != null)
+        PortContextMenuItem(
+          leading: const Icon(LucideIcons.trash2, size: 14),
+          onPressed: widget.onDelete,
+          child: const Text('Удалить'),
+          destructive: true,
         ),
     ];
     if (items.isEmpty) return _buildRow(background);
@@ -142,7 +198,11 @@ class _ServerRowState extends State<ServerRow> {
               ),
               Row(
                 children: [
-                  ServerIcon(icon: widget.leaf.icon, size: 26),
+                  ServerIcon(
+                    icon: widget.leaf.icon,
+                    iconPath: widget.leaf.iconPath,
+                    size: 26,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(

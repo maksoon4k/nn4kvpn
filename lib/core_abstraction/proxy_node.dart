@@ -135,12 +135,16 @@ sealed class ProxyNode {
   final String id;
   final String name;
   final String? icon; // любой эмодзи, не только флаги
+  /// Путь к локальной копии пользовательской картинки-иконки (в аппдате).
+  /// Приоритетнее [icon]: если файл есть, ServerIcon рисует его.
+  final String? iconPath;
   final bool hidden; // скрыт из основного списка, но остаётся в профиле
 
   const ProxyNode({
     required this.id,
     required this.name,
     this.icon,
+    this.iconPath,
     this.hidden = false,
   });
 
@@ -187,6 +191,7 @@ class ServerLeaf extends ProxyNode {
     required super.id,
     required super.name,
     super.icon,
+    super.iconPath,
     super.hidden,
     required this.variants,
     this.selection = const AutoVariantSelection(),
@@ -212,6 +217,7 @@ class ServerLeaf extends ProxyNode {
     id: id,
     name: name,
     icon: icon,
+    iconPath: iconPath,
     hidden: hidden,
     variants: variants,
     selection: selection,
@@ -222,10 +228,32 @@ class ServerLeaf extends ProxyNode {
     id: id,
     name: name,
     icon: icon,
+    iconPath: iconPath,
     hidden: hidden,
     variants: variants,
     selection: selection,
     routingRules: routingRules,
+  );
+
+  ServerLeaf copyWith({
+    String? name,
+    String? icon,
+    String? iconPath,
+    bool clearIcon = false,
+    bool clearIconPath = false,
+    bool? hidden,
+    List<ConnectionVariant>? variants,
+    VariantSelection? selection,
+    List<RoutingRule>? routingRules,
+  }) => ServerLeaf(
+    id: id,
+    name: name ?? this.name,
+    icon: clearIcon ? null : (icon ?? this.icon),
+    iconPath: clearIconPath ? null : (iconPath ?? this.iconPath),
+    hidden: hidden ?? this.hidden,
+    variants: variants ?? this.variants,
+    selection: selection ?? this.selection,
+    routingRules: routingRules ?? this.routingRules,
   );
 
   factory ServerLeaf.fromJson(Map<String, dynamic> json) {
@@ -233,6 +261,7 @@ class ServerLeaf extends ProxyNode {
       id: json['id'] as String,
       name: json['name'] as String,
       icon: json['icon'] as String?,
+      iconPath: json['iconPath'] as String?,
       hidden: json['hidden'] as bool? ?? false,
       variants: (json['variants'] as List)
           .map((v) => ConnectionVariant.fromJson(v as Map<String, dynamic>))
@@ -252,6 +281,7 @@ class ServerLeaf extends ProxyNode {
     'id': id,
     'name': name,
     if (icon != null) 'icon': icon,
+    if (iconPath != null) 'iconPath': iconPath,
     'hidden': hidden,
     'variants': variants.map((v) => v.toJson()).toList(),
     'selection': selection.toJson(),
@@ -272,6 +302,7 @@ ProxyNode replaceLeafSelection(ProxyNode node, String leafId, String variantId) 
       id: group.id,
       name: group.name,
       icon: group.icon,
+      iconPath: group.iconPath,
       hidden: group.hidden,
       strategy: group.strategy,
       children: group.children
@@ -292,6 +323,7 @@ ProxyNode setNodeHidden(ProxyNode node, String nodeId, bool hidden) {
       id: leaf.id,
       name: leaf.name,
       icon: leaf.icon,
+      iconPath: leaf.iconPath,
       hidden: hidden,
       variants: leaf.variants,
       selection: leaf.selection,
@@ -303,6 +335,7 @@ ProxyNode setNodeHidden(ProxyNode node, String nodeId, bool hidden) {
       id: group.id,
       name: group.name,
       icon: group.icon,
+      iconPath: group.iconPath,
       hidden: group.id == nodeId ? hidden : group.hidden,
       strategy: group.strategy,
       children: group.children
@@ -325,6 +358,7 @@ ProxyNode setGroupStrategy(ProxyNode node, String groupId, GroupStrategy strateg
       id: group.id,
       name: group.name,
       icon: group.icon,
+      iconPath: group.iconPath,
       hidden: group.hidden,
       strategy: group.id == groupId ? strategy : group.strategy,
       children: group.children
@@ -394,6 +428,7 @@ _Extraction _extractFromGroup(ServerGroup group, String nodeId) {
       id: group.id,
       name: group.name,
       icon: group.icon,
+      iconPath: group.iconPath,
       hidden: group.hidden,
       strategy: group.strategy,
       children: newChildren,
@@ -423,6 +458,7 @@ ProxyNode _insertNode(
       id: group.id,
       name: group.name,
       icon: group.icon,
+      iconPath: group.iconPath,
       hidden: group.hidden,
       strategy: group.strategy,
       children: _insertAt(group.children, index, toInsert),
@@ -431,6 +467,7 @@ ProxyNode _insertNode(
       id: group.id,
       name: group.name,
       icon: group.icon,
+      iconPath: group.iconPath,
       hidden: group.hidden,
       strategy: group.strategy,
       children: group.children
@@ -459,6 +496,7 @@ class ServerGroup extends ProxyNode {
     required super.id,
     required super.name,
     super.icon,
+    super.iconPath,
     super.hidden,
     required this.children,
     this.strategy = GroupStrategy.select,
@@ -469,6 +507,7 @@ class ServerGroup extends ProxyNode {
       id: json['id'] as String,
       name: json['name'] as String,
       icon: json['icon'] as String?,
+      iconPath: json['iconPath'] as String?,
       hidden: json['hidden'] as bool? ?? false,
       children: (json['children'] as List)
           .map((c) => ProxyNode.fromJson(c as Map<String, dynamic>))
@@ -485,6 +524,7 @@ class ServerGroup extends ProxyNode {
     'id': id,
     'name': name,
     if (icon != null) 'icon': icon,
+    if (iconPath != null) 'iconPath': iconPath,
     'hidden': hidden,
     'strategy': strategy.name,
     'children': children.map((c) => c.toJson()).toList(),
@@ -492,13 +532,19 @@ class ServerGroup extends ProxyNode {
 
   ServerGroup copyWith({
     String? name,
+    String? icon,
+    String? iconPath,
+    bool clearIcon = false,
+    bool clearIconPath = false,
+    bool? hidden,
     List<ProxyNode>? children,
     GroupStrategy? strategy,
   }) => ServerGroup(
     id: id,
     name: name ?? this.name,
-    icon: icon,
-    hidden: hidden,
+    icon: clearIcon ? null : (icon ?? this.icon),
+    iconPath: clearIconPath ? null : (iconPath ?? this.iconPath),
+    hidden: hidden ?? this.hidden,
     children: children ?? this.children,
     strategy: strategy ?? this.strategy,
   );

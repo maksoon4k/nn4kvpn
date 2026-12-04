@@ -31,6 +31,14 @@ class ProxyTreeList extends ConsumerWidget {
   // ROADMAP.md, трек 4). onPingLeaf == null скрывает индикатор целиком.
   final ValueChanged<String>? onPingLeaf;
   final ValueChanged<List<ServerLeaf>>? onPingGroup;
+  final ValueChanged<String>? onRenameLeaf;
+  final ValueChanged<String>? onDuplicateLeaf;
+  final ValueChanged<String>? onDeleteLeaf;
+  final ValueChanged<String>? onSetLeafIcon;
+  final ValueChanged<String>? onSetLeafIconFile;
+  final ValueChanged<String>? onClearLeafIcon;
+  final ValueChanged<String>? onRenameGroup;
+  final ValueChanged<String>? onRemoveGroup;
   final int? Function(String leafId)? latencyForLeaf;
   final Set<String> pingingLeafIds;
   // Id группы, чьи дети рендерит этот уровень рекурсии — нужен только для
@@ -72,6 +80,14 @@ class ProxyTreeList extends ConsumerWidget {
     this.onHideLeaf,
     this.onPingLeaf,
     this.onPingGroup,
+    this.onRenameLeaf,
+    this.onDuplicateLeaf,
+    this.onDeleteLeaf,
+    this.onSetLeafIcon,
+    this.onSetLeafIconFile,
+    this.onClearLeafIcon,
+    this.onRenameGroup,
+    this.onRemoveGroup,
     this.latencyForLeaf,
     this.pingingLeafIds = const {},
     this.parentGroupId,
@@ -119,6 +135,12 @@ class ProxyTreeList extends ConsumerWidget {
                     pinging: flattenLeaves(
                       group.children,
                     ).any((leaf) => pingingLeafIds.contains(leaf.id)),
+                    onRename: onRenameGroup == null
+                        ? null
+                        : () => onRenameGroup!(group.id),
+                    onRemove: onRemoveGroup == null
+                        ? null
+                        : () => onRemoveGroup!(group.id),
                   ),
                 ),
                 if (expanded.contains(group.id))
@@ -131,6 +153,14 @@ class ProxyTreeList extends ConsumerWidget {
                     onHideLeaf: onHideLeaf,
                     onPingLeaf: onPingLeaf,
                     onPingGroup: onPingGroup,
+                    onRenameLeaf: onRenameLeaf,
+                    onDuplicateLeaf: onDuplicateLeaf,
+                    onDeleteLeaf: onDeleteLeaf,
+                    onSetLeafIcon: onSetLeafIcon,
+                    onSetLeafIconFile: onSetLeafIconFile,
+                    onClearLeafIcon: onClearLeafIcon,
+                    onRenameGroup: onRenameGroup,
+                    onRemoveGroup: onRemoveGroup,
                     latencyForLeaf: latencyForLeaf,
                     pingingLeafIds: pingingLeafIds,
                     parentGroupId: group.id,
@@ -177,6 +207,24 @@ class ProxyTreeList extends ConsumerWidget {
                       onPing: onPingLeaf == null
                           ? null
                           : () => onPingLeaf!(leaf.id),
+                      onRename: onRenameLeaf == null
+                          ? null
+                          : () => onRenameLeaf!(leaf.id),
+                      onDuplicate: onDuplicateLeaf == null
+                          ? null
+                          : () => onDuplicateLeaf!(leaf.id),
+                      onDelete: onDeleteLeaf == null
+                          ? null
+                          : () => onDeleteLeaf!(leaf.id),
+                      onSetIcon: onSetLeafIcon == null
+                          ? null
+                          : () => onSetLeafIcon!(leaf.id),
+                      onSetIconFile: onSetLeafIconFile == null
+                          ? null
+                          : () => onSetLeafIconFile!(leaf.id),
+                      onClearIcon: onClearLeafIcon == null
+                          ? null
+                          : () => onClearLeafIcon!(leaf.id),
                     ),
                   ),
                   if (leaf.variants.length > 1 && expanded.contains(leaf.id))
@@ -394,6 +442,8 @@ class _GroupRow extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback? onPing;
   final bool pinging;
+  final VoidCallback? onRename;
+  final VoidCallback? onRemove;
 
   const _GroupRow({
     required this.group,
@@ -402,6 +452,8 @@ class _GroupRow extends StatefulWidget {
     required this.onTap,
     this.onPing,
     this.pinging = false,
+    this.onRename,
+    this.onRemove,
   });
 
   @override
@@ -417,7 +469,23 @@ class _GroupRowState extends State<_GroupRow> {
         ? PortColors.accent.withValues(alpha: 0.5)
         : const Color(0x00000000);
 
-    return MouseRegion(
+    final items = <PortContextMenuItem>[
+      if (widget.onRename != null)
+        PortContextMenuItem(
+          leading: const Icon(LucideIcons.pencil, size: 14),
+          onPressed: widget.onRename,
+          child: const Text('Переименовать папку'),
+        ),
+      if (widget.onRemove != null)
+        PortContextMenuItem(
+          leading: const Icon(LucideIcons.folderMinus, size: 14),
+          onPressed: widget.onRemove,
+          child: const Text('Убрать папку'),
+          destructive: true,
+        ),
+    ];
+
+    Widget row = MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -457,6 +525,8 @@ class _GroupRowState extends State<_GroupRow> {
                   ),
                   onPressed: widget.pinging ? null : widget.onPing,
                 ),
+              if (items.isNotEmpty && (Platform.isAndroid || Platform.isIOS))
+                PortContextMenuButton(items: items),
               Icon(
                 widget.expanded
                     ? LucideIcons.chevronUp
@@ -469,5 +539,9 @@ class _GroupRowState extends State<_GroupRow> {
         ),
       ),
     );
+    if (items.isNotEmpty && !Platform.isAndroid && !Platform.isIOS) {
+      row = PortContextMenuRegion(items: items, child: row);
+    }
+    return row;
   }
 }
