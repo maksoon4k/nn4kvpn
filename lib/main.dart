@@ -250,12 +250,11 @@ class _FluxAppState extends ConsumerState<FluxApp>
     // (селектор в настройках тоже залочен, см. settings_page.dart) — светлая
     // палитра требует визуальной доводки (см. ROADMAP.md, трек 18), пока не
     // готова. Раскомментировать switch ниже, когда светлую тему доведут.
-    PortBrightness.current = Brightness.dark;
-    // PortBrightness.current = switch (settings.themeMode) {
-    //   AppThemeMode.light => Brightness.light,
-    //   AppThemeMode.dark => Brightness.dark,
-    //   AppThemeMode.system => View.of(context).platformDispatcher.platformBrightness,
-    // };
+    PortBrightness.current = switch (settings.themeMode) {
+      AppThemeMode.light => Brightness.light,
+      AppThemeMode.dark => Brightness.dark,
+      AppThemeMode.system => View.of(context).platformDispatcher.platformBrightness,
+    };
     AppLocale.effective = switch (settings.language) {
       AppLanguage.ru => AppLanguage.ru,
       AppLanguage.en => AppLanguage.en,

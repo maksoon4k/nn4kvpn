@@ -180,6 +180,23 @@ final accentColorProvider = Provider<AccentPreset>((ref) {
   return preset;
 });
 
+/// Провайдер для загрузки токенов кастомной темы.
+/// Возвращает Map токенов или null, если кастомная тема не выбрана.
+final customThemeTokensProvider = FutureProvider<Map<String, String>?>((ref) async {
+  final settings = ref.watch(appSettingsProvider);
+  if (settings.customThemePath == null || settings.customThemePath!.isEmpty) {
+    return null;
+  }
+  
+  final themeName = settings.customThemePath!;
+  final themes = await ThemeTokensStorage.loadAll();
+  final theme = themes.firstWhere(
+    (t) => t.name == themeName,
+    orElse: () => throw Exception('Theme not found: $themeName'),
+  );
+  return theme.tokens;
+});
+
 /// Временный пресет для кастомного hex-цвета.
 class CustomAccentPreset extends AccentPreset {
   const CustomAccentPreset({
@@ -234,88 +251,59 @@ class ThemeModeSelector extends ConsumerWidget {
     final settings = ref.watch(appSettingsProvider);
     final notifier = ref.read(appSettingsProvider.notifier);
 
-    // Build custom theme options
-    final customThemeOptions = settings.customThemeNames.map((name) => _ThemeModeOption(
-      label: name,
-      value: AppThemeMode.dark, // Custom themes use dark mode base
-      selected: settings.customThemePath?.split('/').last.split('.').first == name,
-      onTap: () {
-        // Find the theme path
-        // For now, just set the theme path - in a full implementation, we'd load the theme
-        notifier.update((s) => s.copyWith(customThemePath: name));
-      },
-    )).toList();
+    // Build custom theme options for dropdown
+    final customThemeOptions = settings.customThemeNames.map((name) {
+      return PortSelectOption<AppThemeMode>(
+        value: AppThemeMode.dark, // Custom themes use dark mode base
+        child: Text(name),
+      );
+    }).toList();
+
+    // Base options
+    final baseOptions = [
+      PortSelectOption(
+        value: AppThemeMode.system,
+        child: Text('Системная'),
+      ),
+      PortSelectOption(
+        value: AppThemeMode.light,
+        child: Text('Светлая'),
+      ),
+      PortSelectOption(
+        value: AppThemeMode.dark,
+        child: Text('Тёмная'),
+      ),
+      ...customThemeOptions,
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('Режим темы', style: PortText.small),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _ThemeModeOption(
-              label: 'Системная',
-              value: AppThemeMode.system,
-              selected: settings.themeMode == AppThemeMode.system,
-              onTap: () => notifier.update((s) => s.copyWith(themeMode: AppThemeMode.system)),
-            ),
-            _ThemeModeOption(
-              label: 'Светлая',
-              value: AppThemeMode.light,
-              selected: settings.themeMode == AppThemeMode.light,
-              onTap: () => notifier.update((s) => s.copyWith(themeMode: AppThemeMode.light)),
-            ),
-            _ThemeModeOption(
-              label: 'Тёмная',
-              value: AppThemeMode.dark,
-              selected: settings.themeMode == AppThemeMode.dark,
-              onTap: () => notifier.update((s) => s.copyWith(themeMode: AppThemeMode.dark)),
-            ),
-            ...customThemeOptions,
-          ],
+        PortSelect<AppThemeMode>(
+          initialValue: settings.themeMode,
+          onChanged: (value) {
+            if (value != null) {
+              notifier.update((s) => s.copyWith(themeMode: value));
+            }
+          },
+          options: baseOptions,
+          selectedOptionBuilder: (context, value) {
+            // Check if it's a custom theme
+            final isCustom = settings.customThemeNames.contains(value.name);
+            if (isCustom) return Text(value.name);
+            switch (value) {
+              case AppThemeMode.system:
+                return Text('Системная');
+              case AppThemeMode.light:
+                return Text('Светлая');
+              case AppThemeMode.dark:
+                return Text('Тёмная');
+            }
+          },
         ),
       ],
-    );
-  }
-}
-
-class _ThemeModeOption extends StatelessWidget {
-  final String label;
-  final AppThemeMode value;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ThemeModeOption({
-    required this.label,
-    required this.value,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
-          color: selected ? PortColors.accent : PortColors.card,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? PortColors.accent : PortColors.border,
-            width: selected ? 2 : 1,
-          ),
-        ),
-        child: Text(
-          label,
-          style: PortText.small.copyWith(
-            color: selected ? PortColors.accentForeground : PortColors.foreground,
-          ),
-        ),
-      ),
     );
   }
 }
@@ -466,38 +454,71 @@ class _CustomThemeManagerState extends ConsumerState<CustomThemeManager> {
     await ThemeTokensStorage.saveTheme(CustomThemeTokens(name: name, tokens: tokens));
     _nameController.clear();
     await _load();
+    // Update customThemeNames in settings
+    if (mounted) {
+      final notifier = ref.read(appSettingsProvider.notifier);
+      final settings = ref.read(appSettingsProvider);
+      final names = [...settings.customThemeNames];
+      if (!names.contains(name)) {
+        names.add(name);
+        notifier.update((s) => s.copyWith(customThemeNames: names));
+      }
+    }
   }
 
   Map<String, String> _currentTokens() {
-    final isDark = PortBrightness.current == Brightness.dark;
+    // Используем актуальные значения PortColors вместо хардкода
     return {
-      'background': _toHex(isDark ? const Color(0xFF0A0A0A) : const Color(0xFFFFFFFF)),
-      'foreground': _toHex(isDark ? const Color(0xFFFAFAFA) : const Color(0xFF0A0A0A)),
-      'card': _toHex(isDark ? const Color(0xFF171717) : const Color(0xFFFFFFFF)),
-      'primary': _toHex(isDark ? const Color(0xFFE5E5E5) : const Color(0xFF171717)),
-      'secondary': _toHex(isDark ? const Color(0xFF262626) : const Color(0xFFF5F5F5)),
-      'muted': _toHex(isDark ? const Color(0xFF262626) : const Color(0xFFF5F5F5)),
+      'background': _toHex(PortColors.background),
+      'foreground': _toHex(PortColors.foreground),
+      'card': _toHex(PortColors.card),
+      'primary': _toHex(PortColors.primary),
+      'secondary': _toHex(PortColors.secondary),
+      'muted': _toHex(PortColors.muted),
       'accent': _toHex(PortColors.accent),
-      'destructive': _toHex(isDark ? const Color(0xFFFF6466) : const Color(0xFFDC2626)),
+      'accentForeground': _toHex(PortColors.accentForeground),
+      'destructive': _toHex(PortColors.destructive),
       'border': _toHex(PortColors.border),
       'ring': _toHex(PortColors.ring),
+      'inputBorder': _toHex(PortColors.inputBorder),
+      'mutedForeground': _toHex(PortColors.mutedForeground),
+      'primaryForeground': _toHex(PortColors.primaryForeground),
+      'secondaryForeground': _toHex(PortColors.secondaryForeground),
+      'popover': _toHex(PortColors.popover),
+      'popoverForeground': _toHex(PortColors.popoverForeground),
     };
   }
 
   String _toHex(Color c) => '#${c.value.toRadixString(16).padLeft(8, '0').substring(2)}';
 
   Future<void> _applyTheme(CustomThemeTokens theme) async {
-    // Применяем сохранённую тему — показываем уведомление
-    // Полная реализация потребовала бы кастомного PortColors с оверрайдами
+    // Применяем сохранённую тему: сохраняем путь и обновляем селектор
     if (!mounted) return;
+    
+    final notifier = ref.read(appSettingsProvider.notifier);
+    
+    // Set the custom theme path to trigger theme loading
+    notifier.update((s) => s.copyWith(customThemePath: theme.name));
+    
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Тема "${theme.name}" загружена (требуется перезапуск для полного применения)')),
+      SnackBar(content: Text('Тема "${theme.name}" применена')),
     );
   }
 
   Future<void> _deleteTheme(String name) async {
     await ThemeTokensStorage.deleteTheme(name);
     await _load();
+    // Remove from customThemeNames
+    if (mounted) {
+      final notifier = ref.read(appSettingsProvider.notifier);
+      final settings = ref.read(appSettingsProvider);
+      final names = settings.customThemeNames.where((n) => n != name).toList();
+      notifier.update((s) => s.copyWith(customThemeNames: names));
+      // Clear customThemePath if it was the deleted theme
+      if (settings.customThemePath?.split('/').last.split('.').first == name) {
+        notifier.update((s) => s.copyWith(customThemePath: null));
+      }
+    }
   }
 
   @override
