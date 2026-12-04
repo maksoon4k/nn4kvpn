@@ -81,6 +81,55 @@ final accentThemePresets = <String, AccentPreset>{
     accentForegroundDark: Color(0xFFFFFFFF),
     accentForegroundLight: Color(0xFFFFFFFF),
   ),
+  // Яркие «RGB»-пресеты.
+  'rgb': const AccentPreset(
+    id: 'rgb',
+    name: 'RGB (магента)',
+    accentDark: Color(0xFFFF2E88),
+    accentLight: Color(0xFFE0116C),
+    accentForegroundDark: Color(0xFFFFFFFF),
+    accentForegroundLight: Color(0xFFFFFFFF),
+  ),
+  'neon': const AccentPreset(
+    id: 'neon',
+    name: 'Неон (циан)',
+    accentDark: Color(0xFF00E5FF),
+    accentLight: Color(0xFF00B8D4),
+    accentForegroundDark: Color(0xFF0A0A0A),
+    accentForegroundLight: Color(0xFF0A0A0A),
+  ),
+  'aurora': const AccentPreset(
+    id: 'aurora',
+    name: 'Аврора',
+    accentDark: Color(0xFF00FFA3),
+    accentLight: Color(0xFF00C77F),
+    accentForegroundDark: Color(0xFF0A0A0A),
+    accentForegroundLight: Color(0xFF0A0A0A),
+  ),
+  'sunset': const AccentPreset(
+    id: 'sunset',
+    name: 'Закат',
+    accentDark: Color(0xFFFF6B35),
+    accentLight: Color(0xFFF4511E),
+    accentForegroundDark: Color(0xFFFFFFFF),
+    accentForegroundLight: Color(0xFFFFFFFF),
+  ),
+  'cyberpunk': const AccentPreset(
+    id: 'cyberpunk',
+    name: 'Киберпанк',
+    accentDark: Color(0xFFFCEE09),
+    accentLight: Color(0xFFF2C200),
+    accentForegroundDark: Color(0xFF0A0A0A),
+    accentForegroundLight: Color(0xFF0A0A0A),
+  ),
+  'lavender': const AccentPreset(
+    id: 'lavender',
+    name: 'Лаванда',
+    accentDark: Color(0xFFB388FF),
+    accentLight: Color(0xFF9575CD),
+    accentForegroundDark: Color(0xFF0A0A0A),
+    accentForegroundLight: Color(0xFFFFFFFF),
+  ),
 };
 
 /// Описание пресета акцентного цвета.
@@ -754,6 +803,10 @@ class WindowStyleSelector extends ConsumerWidget {
     WindowStyle.system => 'Системный',
     WindowStyle.native => 'Нативный',
     WindowStyle.custom => 'Кастомный',
+    WindowStyle.iphone => 'iPhone',
+    WindowStyle.compact => 'Компактный',
+    WindowStyle.tablet => 'Планшет',
+    WindowStyle.wide => 'Широкий',
   };
 }
 

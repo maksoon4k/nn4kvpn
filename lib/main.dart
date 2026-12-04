@@ -27,17 +27,38 @@ import 'widgets/port_ui/port_ui.dart';
 
 final _navigatorKey = GlobalKey<NavigatorState>();
 
-/// Применяет выбранный стиль окна к нативному заголовку.
-/// [WindowStyle.custom] — скрытый системный заголовок и наш AppTitleBar;
-/// [WindowStyle.native]/[WindowStyle.system] — нативная рамка ОС.
+/// Размеры для «нетрадиционных» стилей окна.
+Size _windowSizeFor(WindowStyle style) => switch (style) {
+  WindowStyle.iphone => const Size(390, 780),
+  WindowStyle.compact => const Size(520, 560),
+  WindowStyle.tablet => const Size(768, 1024),
+  WindowStyle.wide => const Size(1280, 720),
+  _ => const Size(960, 620),
+};
+
+/// Применяет выбранный стиль окна: заголовок + размер.
+/// [WindowStyle.custom] и «гаджетные» стили — скрытый системный заголовок и
+/// наш AppTitleBar; [WindowStyle.native]/[WindowStyle.system] — рамка ОС.
 Future<void> applyWindowStyle(WindowStyle style) async {
   if (!Platform.isWindows && !Platform.isMacOS) return;
   try {
+    final custom = style == WindowStyle.custom ||
+        style == WindowStyle.iphone ||
+        style == WindowStyle.compact ||
+        style == WindowStyle.tablet ||
+        style == WindowStyle.wide;
     await windowManager.setTitleBarStyle(
-      style == WindowStyle.custom
-          ? TitleBarStyle.hidden
-          : TitleBarStyle.normal,
+      custom ? TitleBarStyle.hidden : TitleBarStyle.normal,
     );
+    if (style == WindowStyle.iphone ||
+        style == WindowStyle.compact ||
+        style == WindowStyle.tablet ||
+        style == WindowStyle.wide) {
+      final size = _windowSizeFor(style);
+      await windowManager.setMinimumSize(const Size(320, 480));
+      await windowManager.setSize(size);
+      await windowManager.center();
+    }
   } catch (_) {
     // Платформа не поддерживает смену стиля на лету — оставляем как есть.
   }
@@ -109,13 +130,15 @@ void main(List<String> args) async {
   // заголовком. `custom` = скрытый системный + наш AppTitleBar, остальные
   // варианты = нативная рамка ОС.
   final initialWindowStyle = container.read(appSettingsProvider).windowStyle;
+  final initialSize = _windowSizeFor(initialWindowStyle);
   final windowOptions = WindowOptions(
-    size: Size(960, 620),
+    size: initialSize,
     minimumSize: Size(320, 480),
     center: true,
-    titleBarStyle: initialWindowStyle == WindowStyle.custom
-        ? TitleBarStyle.hidden
-        : TitleBarStyle.normal,
+    titleBarStyle: initialWindowStyle == WindowStyle.native ||
+            initialWindowStyle == WindowStyle.system
+        ? TitleBarStyle.normal
+        : TitleBarStyle.hidden,
   );
 
   runApp(
@@ -354,7 +377,8 @@ class _FluxAppState extends ConsumerState<FluxApp>
               // на мобильной раскладке ConnectionScreen сама даёт плавающую
               // кнопку настроек (`onOpenSettings`).
               if (!Platform.isAndroid &&
-                  settings.windowStyle == WindowStyle.custom)
+                  settings.windowStyle != WindowStyle.native &&
+                  settings.windowStyle != WindowStyle.system)
                 AppTitleBar(
                   settingsOpen: _settingsOpen,
                   onToggleSettings: () => setState(() {

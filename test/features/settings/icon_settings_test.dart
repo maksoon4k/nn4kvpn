@@ -49,4 +49,11 @@ void main() {
       WindowStyle.custom,
     );
   });
+
+  test('all window styles round-trip', () {
+    for (final style in WindowStyle.values) {
+      final settings = AppSettings(windowStyle: style);
+      expect(AppSettings.fromJson(settings.toJson()).windowStyle, style);
+    }
+  });
 }

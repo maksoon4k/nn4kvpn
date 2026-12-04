@@ -57,6 +57,20 @@ class ServerIcon extends StatelessWidget {
   Widget _glyph(BuildContext context, String? value) {
     final style = ServerIconStyle.current;
     final iso = isoCodeFromFlagEmoji(value);
+    final hasValue = value != null && value.trim().isNotEmpty;
+
+    // Без эмодзи всегда рисуем реальный глиф (не текстовую заглушку 🌐,
+    // которая на некоторых Windows может не отрисоваться) — в дефолтном
+    // стиле иконка теперь видна всегда.
+    if (!hasValue) {
+      return _bubble(
+        Icon(
+          _styledIconData(null, false, style),
+          size: size * 0.62,
+          color: PortColors.foreground,
+        ),
+      );
+    }
 
     if (style == IconStyle.system && iso != null) {
       return CountryFlag.fromCountryCode(
@@ -65,14 +79,15 @@ class ServerIcon extends StatelessWidget {
       );
     }
     if (style == IconStyle.custom || style == IconStyle.system) {
-      // Системный стиль = как раньше: флаги картинкой, остальные эмодзи
-      // текстом; custom — всегда пользовательский эмодзи как есть.
-      return _bubble(_CenteredGlyph(glyph: value ?? '🌐', fontSize: size * 0.5));
+      return _bubble(
+        _CenteredGlyph(glyph: value, fontSize: size * 0.5),
+      );
     }
 
-    // Стилизованный глиф: material / cupertino / fluent.
     final iconData = _styledIconData(value, iso != null, style);
-    return _bubble(Icon(iconData, size: size * 0.62, color: PortColors.foreground));
+    return _bubble(
+      Icon(iconData, size: size * 0.62, color: PortColors.foreground),
+    );
   }
 
   Widget _bubble(Widget child) => Container(

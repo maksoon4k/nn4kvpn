@@ -57,7 +57,7 @@ enum IconColorStyle { colored, mono }
 enum IconStyle { system, material, cupertino, fluent, custom }
 
 /// Стиль окна приложения.
-enum WindowStyle { system, native, custom }
+enum WindowStyle { system, native, custom, iphone, compact, tablet, wide }
 
 /// Источник пинга — локально или через удалённый endpoint.
 /// `local` — пинг с текущей машины.
