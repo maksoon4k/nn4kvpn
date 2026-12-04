@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart' show Icons, IconButton, CircularProgressIndicator;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_windows/webview_flutter_windows.dart';
 
+import '../../../app/external_web.dart';
 import '../../../widgets/port_ui/port_ui.dart';
 
 Uri youtubeAddress(String input) {
@@ -36,6 +39,10 @@ Uri youtubeAddress(String input) {
   return uri;
 }
 
+/// YouTube внутри приложения. На Windows используется WebView2 (Edge) через
+/// `webview_flutter_windows` — это единственный пакет с реализацией для
+/// Windows. `webview_flutter` работает только на Android/iOS, поэтому на
+/// остальных платформах ссылка открывается во внешнем браузере.
 class YoutubeTool extends ConsumerStatefulWidget {
   const YoutubeTool({super.key});
   @override
@@ -44,97 +51,131 @@ class YoutubeTool extends ConsumerStatefulWidget {
 
 class _YoutubeToolState extends ConsumerState<YoutubeTool> {
   final _input = TextEditingController();
-  late final WebViewController _webViewController;
+  WebviewController? _controller;
   bool _loading = true;
+  bool _canGoBack = false;
+  bool _canGoForward = false;
   String? _status;
   String _currentUrl = 'https://www.youtube.com/';
 
   @override
   void initState() {
     super.initState();
-    _webViewController = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onPageStarted: (url) {
-            setState(() {
-              _loading = true;
-              _currentUrl = url;
-            });
-          },
-          onPageFinished: (url) {
-            setState(() {
-              _loading = false;
-              _currentUrl = url;
-            });
-          },
-          onNavigationRequest: (request) {
-            final uri = Uri.parse(request.url);
-            if (uri.host.endsWith('youtube.com') || uri.host == 'youtu.be') {
-              return NavigationDecision.navigate;
-            }
-            return NavigationDecision.prevent;
-          },
-        ),
-      )
-      ..loadRequest(Uri.parse(_currentUrl));
+    if (Platform.isWindows) {
+      _initWebView();
+    } else {
+      setState(() {
+        _loading = false;
+        _status = 'На этой платформе YouTube открывается во внешнем браузере.';
+      });
+    }
+  }
+
+  Future<void> _initWebView() async {
+    try {
+      final version = await WebviewController.getWebViewVersion();
+      if (version == null) {
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _status = 'WebView2 Runtime не установлен. Установите Microsoft Edge WebView2.';
+        });
+        return;
+      }
+
+      final controller = WebviewController();
+      await controller.initialize();
+
+      controller.url.listen((url) {
+        if (mounted) setState(() => _currentUrl = url);
+      });
+      controller.loadingState.listen((state) {
+        if (!mounted) return;
+        setState(() => _loading = state == LoadingState.loading);
+      });
+      controller.historyChanged.listen((history) {
+        if (!mounted) return;
+        setState(() {
+          _canGoBack = history.canGoBack;
+          _canGoForward = history.canGoForward;
+        });
+      });
+      controller.onLoadError.listen((error) {
+        if (mounted) setState(() => _status = 'Ошибка загрузки: $error');
+      });
+
+      await controller.loadUrl(_currentUrl);
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+      setState(() => _controller = controller);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _status = 'Не удалось запустить WebView: $error';
+        });
+      }
+    }
   }
 
   @override
   void dispose() {
     _input.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
   Future<void> _open(String input) async {
+    final uri = youtubeAddress(input);
+    if (!Platform.isWindows) {
+      await openExternalWeb(uri);
+      if (mounted) setState(() => _status = 'Открыто в браузере: ${uri.host}');
+      return;
+    }
+    final controller = _controller;
+    if (controller == null) {
+      if (mounted) setState(() => _status = 'WebView ещё не готов');
+      return;
+    }
     try {
-      final uri = youtubeAddress(input);
-      setState(() {
-        _loading = true;
-        _currentUrl = uri.toString();
-      });
-      await _webViewController.loadRequest(uri);
-      if (!mounted) return;
-      setState(() => _status = 'Загружено: ${uri.host}');
+      setState(() => _loading = true);
+      _currentUrl = uri.toString();
+      await controller.loadUrl(_currentUrl);
+      if (mounted) setState(() => _status = 'Загружено: ${uri.host}');
     } catch (error) {
-      if (mounted) {
-        setState(
-          () => _status = error is FormatException
-              ? error.message
-              : 'Не удалось открыть: $error',
-        );
-      }
+      if (mounted) setState(() => _status = 'Не удалось открыть: $error');
     }
   }
 
-  Future<void> _goHome() async {
-    await _webViewController.loadRequest(Uri.parse('https://www.youtube.com/'));
-    if (!mounted) return;
-    setState(() => _status = 'Главная YouTube');
-  }
+  Future<void> _goHome() => _open('');
 
   Future<void> _copy() async {
-    final url = _currentUrl;
-    await Clipboard.setData(ClipboardData(text: url));
-    if (mounted) setState(() => _status = 'Ссылка скопирована: $url');
+    await Clipboard.setData(ClipboardData(text: _currentUrl));
+    if (mounted) setState(() => _status = 'Ссылка скопирована: $_currentUrl');
   }
 
   Future<void> _reload() async {
-    await _webViewController.reload();
-    if (!mounted) return;
-    setState(() => _status = 'Обновлено');
+    try {
+      await _controller?.reload();
+    } catch (error) {
+      if (mounted) setState(() => _status = 'Ошибка обновления: $error');
+    }
   }
 
   Future<void> _goBack() async {
-    if (await _webViewController.canGoBack()) {
-      await _webViewController.goBack();
-    }
+    if (!_canGoBack) return;
+    try {
+      await _controller?.goBack();
+    } catch (_) {}
   }
 
   Future<void> _goForward() async {
-    if (await _webViewController.canGoForward()) {
-      await _webViewController.goForward();
-    }
+    if (!_canGoForward) return;
+    try {
+      await _controller?.goForward();
+    } catch (_) {}
   }
 
   @override
@@ -148,24 +189,24 @@ class _YoutubeToolState extends ConsumerState<YoutubeTool> {
           ),
           IconButton(
             icon: const Icon(Icons.refresh, size: 18),
-            onPressed: _reload,
+            onPressed: _controller == null ? null : _reload,
             tooltip: 'Обновить',
           ),
           IconButton(
             icon: const Icon(Icons.arrow_back, size: 18),
-            onPressed: _goBack,
+            onPressed: _canGoBack ? _goBack : null,
             tooltip: 'Назад',
           ),
           IconButton(
             icon: const Icon(Icons.arrow_forward, size: 18),
-            onPressed: _goForward,
+            onPressed: _canGoForward ? _goForward : null,
             tooltip: 'Вперёд',
           ),
         ],
       ),
       const SizedBox(height: 8),
       Text(
-        'Полноценный YouTube внутри приложения. Вход, подписки, история — всё работает.',
+        'Полноценный YouTube внутри приложения через WebView2.',
         style: PortText.muted,
       ),
       const SizedBox(height: 12),
@@ -198,16 +239,17 @@ class _YoutubeToolState extends ConsumerState<YoutubeTool> {
         ],
       ),
       const SizedBox(height: 12),
-      Stack(
-        children: [
-          SizedBox(
-            height: 400,
-            child: WebViewWidget(controller: _webViewController),
-          ),
-          if (_loading)
-            const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-        ],
-      ),
+      if (Platform.isWindows)
+        SizedBox(
+          height: 400,
+          child: _controller == null
+              ? Center(
+                  child: _loading
+                      ? const CircularProgressIndicator(strokeWidth: 2)
+                      : Text(_status ?? 'WebView недоступен', style: PortText.muted),
+                )
+              : Webview(_controller!),
+        ),
       if (_status != null) ...[
         const SizedBox(height: 10),
         Text(_status!, style: PortText.small),

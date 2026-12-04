@@ -250,10 +250,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       _SettingsSection.personalization => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SettingRow(
-            label: S.themeLabel,
-            child: const ThemeModeSelector(),
-          ),
+          // ThemeModeSelector уже содержит свою подпись — не оборачиваем в
+          // _SettingRow, иначе Row сжимает подпись до нуля (буквы в столбец)
+          // и выталкивает выпадающий список за экран.
+          const ThemeModeSelector(),
           const SizedBox(height: 12),
           _SettingRow(
             label: S.languageLabel,

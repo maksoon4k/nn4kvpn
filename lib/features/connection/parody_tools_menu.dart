@@ -720,18 +720,19 @@ class _MatrixRainState extends State<_MatrixRain> with SingleTickerProviderState
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            return CustomPaint(
-              size: constraints.biggest,
-              painter: _MatrixPainter(columns: _columns, controller: _controller),
-            );
-          },
-        );
-      },
+    // Fixed height — unbounded height inside SingleChildScrollView breaks layout
+    // and makes the dialog's close button unusable.
+    return SizedBox(
+      height: 300,
+      width: double.infinity,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, child) {
+          return CustomPaint(
+            painter: _MatrixPainter(columns: _columns, controller: _controller),
+          );
+        },
+      ),
     );
   }
 }

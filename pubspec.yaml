@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.5.7+17
+version: 1.5.8+18
 
 environment:
   sdk: ^3.12.2
@@ -92,10 +92,10 @@ dependencies:
   video_player: ^2.13.0
   video_player_win: ^3.3.1
 
-  # Встроенный WebView для YouTube внутри приложения (вместо открытия
-  # в системном браузере). Windows backend использует WebView2 (Edge),
-  # Android — системный WebView, iOS/macOS — WKWebView.
-  webview_flutter: ^4.10.0
+  # Встроенный WebView для YouTube внутри приложения (WebView2/Edge на
+  # Windows). webview_flutter не имеет Windows-реализации, поэтому YouTube
+  # внутри приложения работает только на Windows; на остальных платформах
+  # ссылка открывается во внешнем браузере.
   webview_flutter_windows: ^1.3.2
 
   # Выбор видеофайла системным диалогом. Версии file_picker 8.0.6–11.x

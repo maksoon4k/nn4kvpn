@@ -261,22 +261,32 @@ class _FluxAppState extends ConsumerState<FluxApp>
             : AppLanguage.en,
     };
 
+    // Apply accent preset colors to PortColors. If a custom theme is active
+    // and no explicit accent preset was chosen, let the theme's accent win.
+    final accent = ref.watch(accentColorProvider);
+    final hasCustomTheme = settings.customThemePath != null &&
+        settings.customThemePath!.isNotEmpty;
+    final explicitAccent = settings.customAccentColor.isNotEmpty ||
+        settings.accentPreset != 'graphite';
+    if (hasCustomTheme && !explicitAccent) {
+      PortColors.setAccentColors(null, null);
+    } else {
+      PortColors.setAccentColors(
+        accent.accentFor(PortBrightness.current),
+        accent.accentForegroundFor(PortBrightness.current),
+      );
+    }
+
     // Watch custom theme tokens and apply them when loaded
     ref.listen<AsyncValue<Map<String, String>?>>(customThemeTokensProvider, (previous, next) {
       next.whenData((tokens) {
-        if (tokens != null && tokens.isNotEmpty) {
-          PortColors.setCustomTokens(tokens);
-          PortColors.notifyThemeChanged();
-        } else {
-          PortColors.setCustomTokens(null);
-          PortColors.notifyThemeChanged();
-        }
+        PortColors.setCustomTokens(tokens);
+        PortColors.notifyThemeChanged();
       });
     });
     
     // Trigger initial load if custom theme path is set
-    if (settings.customThemePath != null && settings.customThemePath!.isNotEmpty) {
-      // The provider will automatically load the tokens
+    if (hasCustomTheme) {
       ref.read(customThemeTokensProvider);
     }
 

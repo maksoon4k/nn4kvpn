@@ -18,6 +18,17 @@ abstract final class PortColors {
   // Values are hex color strings (e.g., '#FF0A0A0A').
   static Map<String, String>? _customTokens;
 
+  /// Accent color overrides driven by accentColorProvider (main.dart).
+  /// Accent preset selection must take priority over custom theme's accent token.
+  static Color? _accentOverride;
+  static Color? _accentForegroundOverride;
+
+  /// Sets accent colors from the selected accent preset.
+  static void setAccentColors(Color? accent, Color? foreground) {
+    _accentOverride = accent;
+    _accentForegroundOverride = foreground;
+  }
+
   /// Sets custom theme tokens to override default colors.
   /// Pass null to clear custom theme and use defaults.
   /// Call [PortColors.notifyThemeChanged] after setting to trigger UI rebuild.
@@ -64,8 +75,9 @@ abstract final class PortColors {
   static Color get muted => _getToken('muted', _isLight ? const Color(0xFFF5F5F5) : const Color(0xFF262626));
   static Color get mutedForeground =>
       _getToken('mutedForeground', _isLight ? const Color(0xFF737373) : const Color(0xFFA1A1A1));
-  static Color get accent => _getToken('accent', _isLight ? const Color(0xFFE0E0E0) : const Color(0xFF404040));
-  static Color get accentForeground =>
+  static Color get accent => _accentOverride ??
+      _getToken('accent', _isLight ? const Color(0xFFE0E0E0) : const Color(0xFF404040));
+  static Color get accentForeground => _accentForegroundOverride ??
       _getToken('accentForeground', _isLight ? const Color(0xFF171717) : const Color(0xFFFAFAFA));
   static Color get destructive =>
       _getToken('destructive', _isLight ? const Color(0xFFDC2626) : const Color(0xFFFF6466));

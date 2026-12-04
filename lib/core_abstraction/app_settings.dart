@@ -465,6 +465,9 @@ final String tunCustomDnsServer;
 
   Map<String, dynamic> toJson() => {
     'themeMode': themeMode.name,
+    'accentPreset': accentPreset,
+    'customAccentColor': customAccentColor,
+    if (customThemePath != null) 'customThemePath': customThemePath,
     'language': language.name,
     'homeBackground': homeBackground.name,
     'pingMode': pingMode.name,
