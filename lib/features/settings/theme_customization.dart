@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart' show ScaffoldMessenger, SnackBar, Icons, CircularProgressIndicator;
 import 'package:flutter/widgets.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -712,6 +714,7 @@ class IconStyleSelector extends ConsumerWidget {
               label: _iconStyleLabel(style),
               value: style,
               selected: selected,
+              preview: _iconStylePreview(style),
               onTap: () => notifier.update((s) => s.copyWith(iconStyle: style)),
             );
           }).toList(),
@@ -727,18 +730,28 @@ class IconStyleSelector extends ConsumerWidget {
     IconStyle.fluent => 'Fluent',
     IconStyle.custom => 'Кастомный',
   };
+
+  IconData _iconStylePreview(IconStyle style) => switch (style) {
+    IconStyle.system => Icons.public,
+    IconStyle.material => Icons.flag,
+    IconStyle.cupertino => CupertinoIcons.globe,
+    IconStyle.fluent => LucideIcons.globe,
+    IconStyle.custom => Icons.auto_awesome,
+  };
 }
 
 class _IconStyleOption extends StatelessWidget {
   final String label;
   final IconStyle value;
   final bool selected;
+  final IconData preview;
   final VoidCallback onTap;
 
   const _IconStyleOption({
     required this.label,
     required this.value,
     required this.selected,
+    required this.preview,
     required this.onTap,
   });
 
@@ -757,11 +770,18 @@ class _IconStyleOption extends StatelessWidget {
             width: selected ? 2 : 1,
           ),
         ),
-        child: Text(
-          label,
-          style: PortText.small.copyWith(
-            color: selected ? PortColors.accentForeground : PortColors.foreground,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(preview, size: 16),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: PortText.small.copyWith(
+                color: selected ? PortColors.accentForeground : PortColors.foreground,
+              ),
+            ),
+          ],
         ),
       ),
     );

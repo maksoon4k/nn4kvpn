@@ -27,36 +27,10 @@ import 'widgets/port_ui/port_ui.dart';
 
 final _navigatorKey = GlobalKey<NavigatorState>();
 
-/// Размеры для «нетрадиционных» стилей окна.
-Size _windowSizeFor(WindowStyle style) => switch (style) {
-  WindowStyle.iphone => const Size(390, 780),
-  WindowStyle.compact => const Size(520, 560),
-  WindowStyle.tablet => const Size(768, 1024),
-  WindowStyle.wide => const Size(1280, 720),
-  _ => const Size(960, 620),
-};
-
-/// Применяет выбранный стиль окна: заголовок + размер.
-/// [WindowStyle.custom] и «гаджетные» стили — скрытый системный заголовок и
-/// наш AppTitleBar; [WindowStyle.native]/[WindowStyle.system] — рамка ОС.
-Future<void> applyWindowStyle(WindowStyle style) async {
-  if (!Platform.isWindows && !Platform.isMacOS) return;
-  try {
-    // Заголовок всегда наш — стиль меняет только обводку и кнопки в
-    // AppTitleBar (см. app_title_bar.dart). Меняем лишь размер окна.
-    if (style == WindowStyle.iphone ||
-        style == WindowStyle.compact ||
-        style == WindowStyle.tablet ||
-        style == WindowStyle.wide) {
-      final size = _windowSizeFor(style);
-      await windowManager.setMinimumSize(const Size(320, 480));
-      await windowManager.setSize(size);
-      await windowManager.center();
-    }
-  } catch (_) {
-    // Платформа не поддерживает смену размера на лету — оставляем как есть.
-  }
-}
+/// Стиль окна — это только внешний вид обводки и кнопок в [AppTitleBar].
+/// Размер окна не трогаем: пользователь просил именно оформление, а не
+/// изменение разрешения. AppTitleBar сам пересобирается через `ref.watch`
+/// при смене [WindowStyle], отдельного вызова тут не нужно.
 
 void main(List<String> args) async {
   // Android-ветка ниже дёргает platform channel (см. deep_link.dart) —
@@ -121,12 +95,10 @@ void main(List<String> args) async {
   final container = ProviderContainer();
 
   // Стиль окна читается до запуска — иначе первый кадр мигнёт не тем
-  // заголовком. `custom` = скрытый системный + наш AppTitleBar, остальные
-  // варианты = нативная рамка ОС.
-  final initialWindowStyle = container.read(appSettingsProvider).windowStyle;
-  final initialSize = _windowSizeFor(initialWindowStyle);
+  // Заголовок всегда наш — стиль окна меняет только его оформление,
+  // а не размер окна и не тип рамки.
   final windowOptions = WindowOptions(
-    size: initialSize,
+    size: Size(960, 620),
     minimumSize: Size(320, 480),
     center: true,
     titleBarStyle: TitleBarStyle.hidden,
@@ -317,13 +289,6 @@ class _FluxAppState extends ConsumerState<FluxApp>
         accent.accentForegroundFor(PortBrightness.current),
       );
     }
-
-    // Стиль окна меняется сразу, без перезапуска.
-    ref.listen(appSettingsProvider, (previous, next) {
-      if (previous?.windowStyle != next.windowStyle) {
-        unawaited(applyWindowStyle(next.windowStyle));
-      }
-    });
 
     // Watch custom theme tokens and apply them when loaded
     ref.listen<AsyncValue<Map<String, String>?>>(customThemeTokensProvider, (previous, next) {

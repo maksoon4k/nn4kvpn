@@ -107,26 +107,52 @@ class _AppTitleBarState extends ConsumerState<AppTitleBar> with WindowListener {
     // lights (те же 28pt слева, см. SizedBox(width: 70) выше).
     final windowStyle = ref.watch(appSettingsProvider).windowStyle;
     // Стиль задаёт именно обводку и кнопки окна — как просили.
+    // У каждого стиля свой профиль: даже legacy `system` и `native`, которые
+    // раньше выглядели одинаково, теперь различаются обводкой и кнопками.
     final radius = switch (windowStyle) {
       WindowStyle.iphone => 12.0,
       WindowStyle.compact => 6.0,
       WindowStyle.tablet => 8.0,
-      WindowStyle.wide => 0.0,
+      WindowStyle.custom => 4.0,
       _ => 0.0,
     };
     final borderWidth = switch (windowStyle) {
       WindowStyle.iphone => 1.5,
-      WindowStyle.compact => 1.0,
-      WindowStyle.tablet => 1.0,
+      WindowStyle.native => 1.5,
       WindowStyle.wide => 0.0,
       _ => 1.0,
     };
     final barHeight = switch (windowStyle) {
       WindowStyle.iphone => 34.0,
       WindowStyle.compact => 32.0,
+      WindowStyle.tablet => 48.0,
+      WindowStyle.wide => 44.0,
       _ => (Platform.isMacOS ? 28.0 : 40.0),
     };
     final trafficLights = windowStyle == WindowStyle.iphone;
+    // Каждый стиль — свой профиль кнопок: форма, ширина и обводка.
+    final buttonRadius = switch (windowStyle) {
+      WindowStyle.native => 6.0,
+      WindowStyle.custom => 4.0,
+      WindowStyle.compact => 8.0,
+      WindowStyle.tablet => 12.0,
+      WindowStyle.iphone => 32.0,
+      _ => 0.0,
+    };
+    final buttonWidth = switch (windowStyle) {
+      WindowStyle.compact => 30.0,
+      WindowStyle.tablet => 56.0,
+      WindowStyle.wide => 64.0,
+      WindowStyle.iphone => 32.0,
+      _ => 46.0,
+    };
+    final buttonBorder = switch (windowStyle) {
+      WindowStyle.system => true,
+      WindowStyle.native => true,
+      WindowStyle.compact => true,
+      WindowStyle.tablet => true,
+      _ => false,
+    };
 
     return Container(
       height: barHeight,
@@ -177,6 +203,9 @@ class _AppTitleBarState extends ConsumerState<AppTitleBar> with WindowListener {
                 icon: LucideIcons.download,
                 iconSize: 13,
                 height: barHeight,
+                width: buttonWidth,
+                radius: buttonRadius,
+                bordered: buttonBorder,
                 active: true,
                 onPressed: widget.onOpenUpdates!,
               ),
@@ -185,6 +214,9 @@ class _AppTitleBarState extends ConsumerState<AppTitleBar> with WindowListener {
             icon: widget.settingsOpen ? LucideIcons.x : LucideIcons.settings,
             iconSize: 13,
             height: barHeight,
+            width: buttonWidth,
+            radius: buttonRadius,
+            bordered: buttonBorder,
             active: widget.settingsOpen,
             onPressed: widget.onToggleSettings,
           ),
@@ -195,17 +227,27 @@ class _AppTitleBarState extends ConsumerState<AppTitleBar> with WindowListener {
             _TitleBarButton(
               icon: LucideIcons.minus,
               height: barHeight,
+              width: buttonWidth,
+              radius: buttonRadius,
+              bordered: buttonBorder,
               onPressed: () => windowManager.minimize(),
             ),
             _TitleBarButton(
               icon: _maximized ? LucideIcons.copy : LucideIcons.square,
               iconSize: _maximized ? 13 : 12,
               height: barHeight,
+              width: buttonWidth,
+              radius: buttonRadius,
+              bordered: buttonBorder,
               onPressed: () => _toggleMaximize(),
             ),
             _TitleBarButton(
               icon: LucideIcons.x,
               hoverColor: const Color(0xFFEF4444),
+              height: barHeight,
+              width: buttonWidth,
+              radius: buttonRadius,
+              bordered: buttonBorder,
               onPressed: () => windowManager.close(),
             ),
           ],
@@ -264,6 +306,9 @@ class _TitleBarButton extends StatefulWidget {
   final IconData icon;
   final double iconSize;
   final double height;
+  final double width;
+  final double radius;
+  final bool bordered;
   final Color? hoverColor;
   final bool active;
   final VoidCallback onPressed;
@@ -273,6 +318,9 @@ class _TitleBarButton extends StatefulWidget {
     required this.onPressed,
     this.iconSize = 14,
     this.height = 40,
+    this.width = 46,
+    this.radius = 0,
+    this.bordered = false,
     this.hoverColor,
     this.active = false,
   });
@@ -301,9 +349,15 @@ class _TitleBarButtonState extends State<_TitleBarButton> {
         onTap: widget.onPressed,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          width: 46,
+          width: widget.width,
           height: widget.height,
-          color: background,
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(widget.radius),
+            border: widget.bordered
+                ? Border.all(color: PortColors.border, width: 1)
+                : null,
+          ),
           alignment: Alignment.center,
           child: Icon(widget.icon, size: widget.iconSize, color: iconColor),
         ),

@@ -93,21 +93,52 @@ class ServerIcon extends StatelessWidget {
     );
   }
 
-  Widget _bubble(Widget child) => Container(
-    width: size,
-    height: size,
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: PortColors.background,
-      border: Border.all(color: PortColors.border),
-    ),
-    child: Center(child: child),
-  );
+  /// Форма и цвет плашки тоже зависят от стиля — чтобы разница была видна
+  /// сразу, а не только в виде иконки внутри.
+  Widget _bubble(Widget child) {
+    final style = ServerIconStyle.current;
+    final (radius, background, borderColor) = switch (style) {
+      IconStyle.system => (size / 2, PortColors.background, PortColors.border),
+      IconStyle.material => (size * 0.25, const Color(0xFF14243D), const Color(0xFF3B82F6)),
+      IconStyle.cupertino => (size * 0.22, const Color(0xFF232330), const Color(0xFF7DD3FC)),
+      IconStyle.fluent => (size * 0.12, const Color(0xFF2B2438), const Color(0xFFA78BFA)),
+      IconStyle.custom => (size / 2, PortColors.background, PortColors.accent),
+    };
+    return Container(
+      key: const ValueKey('server-icon-bubble'),
+      width: size,
+      height: size,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        color: background,
+        border: Border.all(color: borderColor, width: 1.5),
+      ),
+      child: Center(child: child),
+    );
+  }
 
   IconData _styledIconData(String? value, bool isFlag, IconStyle style) {
     final kind = _glyphKind(value, isFlag);
     return switch (style) {
+      IconStyle.system => switch (kind) {
+        _GlyphKind.flag => Icons.outlined_flag,
+        _GlyphKind.flame => Icons.local_fire_department_outlined,
+        _GlyphKind.star => Icons.star_border,
+        _GlyphKind.lock => Icons.lock_outline,
+        _GlyphKind.game => Icons.sports_esports_outlined,
+        _GlyphKind.rocket => Icons.rocket_launch_outlined,
+        _ => Icons.language,
+      },
+      IconStyle.material => switch (kind) {
+        _GlyphKind.flag => Icons.flag,
+        _GlyphKind.flame => Icons.local_fire_department,
+        _GlyphKind.star => Icons.star,
+        _GlyphKind.lock => Icons.lock,
+        _GlyphKind.game => Icons.sports_esports,
+        _GlyphKind.rocket => Icons.rocket_launch,
+        _ => Icons.public,
+      },
       IconStyle.cupertino => switch (kind) {
         _GlyphKind.flag => CupertinoIcons.flag_fill,
         _GlyphKind.flame => CupertinoIcons.flame_fill,
