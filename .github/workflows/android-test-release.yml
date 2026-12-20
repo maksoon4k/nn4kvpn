@@ -114,11 +114,12 @@ jobs:
           tag="android-v$VERSION-test"
           apk="NN4K-$VERSION-android-arm64-test.apk"
           sha256sum --check "$apk.sha256"
-          if gh release view "$tag" -R "$repo" --json isDraft > release.json 2> lookup.log; then
-            echo 'An Android release already exists for this version.' >&2
-            exit 1
+          release_fields=databaseId,isDraft,isPrerelease,targetCommitish
+          if gh release view "$tag" -R "$repo" --json "$release_fields" > release.json 2> lookup.log; then
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .isPrerelease and .targetCommitish == $sha' release.json > /dev/null
+          else
+            grep -qi 'release not found' lookup.log
           fi
-          grep -qi 'release not found' lookup.log
           cat > notes.md <<'NOTES'
           ## Android ARM64 · тестовая сборка
 
@@ -128,10 +129,18 @@ jobs:
 
           В пакете встроено ядро Xray-core. Исходники и условия MPL 2.0 доступны в [Xray-core v26.11.9](https://github.com/XTLS/Xray-core/tree/v26.11.9). Нативная обёртка собрана из [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite/tree/b5a377087e74eaa34e86718710b04c50f4b767f5).
           NOTES
-          gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "NN4K $VERSION · Android test" --notes-file notes.md
-          release_id=$(gh release view "$tag" --repo "$repo" --json databaseId,isDraft,isPrerelease,targetCommitish --jq 'select(.isDraft and .isPrerelease and .targetCommitish == env.GITHUB_SHA).databaseId')
+          if [[ ! -s release.json ]]; then
+            gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "NN4K $VERSION · Android test" --notes-file notes.md
+            gh release view "$tag" --repo "$repo" --json "$release_fields" > release.json
+          fi
+          release_id=$(jq -er --arg sha "$GITHUB_SHA" 'select(.isDraft and .isPrerelease and .targetCommitish == $sha).databaseId' release.json)
           [[ "$release_id" =~ ^[0-9]+$ ]]
-          gh release upload "$tag" "$apk" "$apk.sha256" --repo "$repo"
+          gh api "repos/$repo/releases/$release_id" > before-upload.json
+          for file in "$apk" "$apk.sha256"; do
+            if ! jq -e --arg name "$file" '.assets | any(.name == $name)' before-upload.json > /dev/null; then
+              gh release upload "$tag" "$file" --repo "$repo"
+            fi
+          done
           gh api "repos/$repo/releases/$release_id" > uploaded.json
           python3 - "$apk" <<'PY'
           import hashlib, json, pathlib, os, sys
