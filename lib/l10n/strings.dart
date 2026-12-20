@@ -279,6 +279,10 @@ abstract final class S {
       : 'Не удалось обновить базы роутинга: $error';
 
   // settings_page.dart — подписка/система
+  static String get showSubscriptionFolders =>
+      _en ? 'Show subscription folders' : 'Показать папки подписок';
+  static String get hideSubscriptionFolders =>
+      _en ? 'Show subscriptions as lists' : 'Показать подписки списком';
   static String get autoGroupLabel => _en
       ? 'Automatically split into groups'
       : 'Автоматическая разбивка по группам';

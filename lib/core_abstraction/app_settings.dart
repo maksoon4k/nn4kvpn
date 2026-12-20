@@ -189,6 +189,7 @@ class AppSettings {
 
   final bool pingAllOnStartup;
   final bool autoGroupSubscriptions;
+  final bool showSubscriptionFolders;
   final double serverPanelWidth;
   final AppAutoStartPrivilege autoStartPrivilege;
 
@@ -311,7 +312,8 @@ class AppSettings {
     this.pingSource = PingSource.local,
     this.pingRemoteServerId = '',
     this.pingAllOnStartup = false,
-    this.autoGroupSubscriptions = true,
+    this.autoGroupSubscriptions = false,
+    this.showSubscriptionFolders = false,
     this.serverPanelWidth = defaultServerPanelWidth,
     this.autoStartPrivilege = AppAutoStartPrivilege.none,
     this.autoStartShowWindow = false,
@@ -397,7 +399,8 @@ class AppSettings {
     ),
     pingRemoteServerId: json['pingRemoteServerId'] as String? ?? '',
     pingAllOnStartup: json['pingAllOnStartup'] as bool? ?? false,
-    autoGroupSubscriptions: json['autoGroupSubscriptions'] as bool? ?? true,
+    autoGroupSubscriptions: json['autoGroupSubscriptions'] as bool? ?? false,
+    showSubscriptionFolders: json['showSubscriptionFolders'] == true,
     serverPanelWidth:
         (json['serverPanelWidth'] as num?)?.toDouble() ??
         defaultServerPanelWidth,
@@ -479,6 +482,7 @@ class AppSettings {
     'pingRemoteServerId': pingRemoteServerId,
     'pingAllOnStartup': pingAllOnStartup,
     'autoGroupSubscriptions': autoGroupSubscriptions,
+    'showSubscriptionFolders': showSubscriptionFolders,
     'serverPanelWidth': serverPanelWidth,
     'autoStartPrivilege': autoStartPrivilege.name,
     'autoStartShowWindow': autoStartShowWindow,
@@ -533,6 +537,7 @@ class AppSettings {
     PingSource? pingSource,
     String? pingRemoteServerId,
     bool? autoGroupSubscriptions,
+    bool? showSubscriptionFolders,
     double? serverPanelWidth,
     AppAutoStartPrivilege? autoStartPrivilege,
     bool? autoStartShowWindow,
@@ -584,6 +589,8 @@ class AppSettings {
       pingAllOnStartup: pingAllOnStartup ?? this.pingAllOnStartup,
       autoGroupSubscriptions:
           autoGroupSubscriptions ?? this.autoGroupSubscriptions,
+      showSubscriptionFolders:
+          showSubscriptionFolders ?? this.showSubscriptionFolders,
       serverPanelWidth: serverPanelWidth ?? this.serverPanelWidth,
       autoStartPrivilege: autoStartPrivilege ?? this.autoStartPrivilege,
       autoStartShowWindow: autoStartShowWindow ?? this.autoStartShowWindow,

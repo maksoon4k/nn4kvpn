@@ -13,29 +13,28 @@ import 'package:flux/widgets/port_ui/port_ui.dart';
 
 import '../../support/fake_media_controller.dart';
 
-Widget menuHost() =>
-    ProviderScope(
-      overrides: [
-        safeAppExitProvider.overrideWithValue(
-          SafeAppExit(prepare: () async {}, cancel: () {}, close: () async {}),
-        ),
-      ],
-      child: PortApp(
-        home: Align(
-          alignment: Alignment.bottomRight,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: ParodyToolsMenu(
-              recorderFactory: () => RecorderTool(
-                sourceFactory: MemoryCassetteSource.new,
-                controllerFactory: FixtureMediaController.new,
-                pickFile: () async => null,
-              ),
-            ),
+Widget menuHost() => ProviderScope(
+  overrides: [
+    safeAppExitProvider.overrideWithValue(
+      SafeAppExit(prepare: () async {}, cancel: () {}, close: () async {}),
+    ),
+  ],
+  child: PortApp(
+    home: Align(
+      alignment: Alignment.bottomRight,
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: ParodyToolsMenu(
+          recorderFactory: () => RecorderTool(
+            sourceFactory: MemoryCassetteSource.new,
+            controllerFactory: FixtureMediaController.new,
+            pickFile: () async => null,
           ),
         ),
       ),
-    );
+    ),
+  ),
+);
 
 Future<void> tapKey(WidgetTester tester, String key) async {
   final finder = find.byKey(ValueKey(key));
@@ -44,10 +43,7 @@ Future<void> tapKey(WidgetTester tester, String key) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> openTool(
-  WidgetTester tester,
-  String label,
-) async {
+Future<void> openTool(WidgetTester tester, String label) async {
   await tester.pumpWidget(menuHost());
   final trigger = tester.getRect(
     find.byKey(const ValueKey('parody-menu-toggle')),
@@ -79,6 +75,8 @@ void main() {
     'DOOM',
     'Калькулятор',
     'Minecraft',
+    'Метеорный тир',
+    'Орбитальный курьер',
     // 'Ютуб', // Skipped: requires WebViewPlatform in tests
     'Сапёр',
   ]) {
@@ -89,6 +87,64 @@ void main() {
       await closeTool(tester);
     });
   }
+
+  testWidgets('meteor range launches from a drag, hits a beacon and resets', (
+    tester,
+  ) async {
+    await openTool(tester, 'Метеорный тир');
+    final board = tester.getRect(
+      find.byKey(const ValueKey('meteor-range-board')),
+    );
+    final start =
+        board.topLeft +
+        Offset(108 / 640 * board.width, 222 / 300 * board.height);
+    final pull = Offset(-62 / 640 * board.width, 18 / 300 * board.height);
+    final gesture = await tester.startGesture(start);
+    await gesture.moveBy(pull * 0.6);
+    await gesture.moveBy(pull * 0.4);
+    await gesture.up();
+    await tester.pump();
+    expect(find.text('Заряды: 5'), findsOneWidget);
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(find.text('Маяки: 1 / 3'), findsOneWidget);
+    await tapKey(tester, 'meteor-retry');
+    expect(find.text('Заряды: 6'), findsOneWidget);
+    expect(find.text('Маяки: 0 / 3'), findsOneWidget);
+    await closeTool(tester);
+  });
+
+  testWidgets(
+    'orbit courier passes a gate, crashes on the wrong lane and can restart',
+    (tester) async {
+      await openTool(tester, 'Орбитальный курьер');
+      await tester.ensureVisible(find.byKey(const ValueKey('orbit-start')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('orbit-start')));
+      await tester.pump();
+      for (var i = 0; i < 126; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(find.text('Шлюзы: 1 / 16'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('courier-board')));
+      await tester.pump();
+      expect(find.text('Внешняя орбита'), findsOneWidget);
+      for (var i = 0; i < 200; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(find.text('Шлюз перекрыл орбиту'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('orbit-start')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('orbit-start')));
+      await tester.pump();
+      expect(find.text('Шлюзы: 0 / 16'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(PortDialog), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('outside click and Escape dismiss the popup', (tester) async {
     await tester.pumpWidget(menuHost());
@@ -204,9 +260,7 @@ void main() {
     expect(find.textContaining('AMMO '), findsOneWidget);
     expect(find.textContaining('Волна 1'), findsOneWidget);
 
-    final ammoBefore = tester
-        .widget<Text>(find.textContaining('AMMO '))
-        .data;
+    final ammoBefore = tester.widget<Text>(find.textContaining('AMMO ')).data;
     await tapKey(tester, 'doom-fire');
     final ammoAfter = tester.widget<Text>(find.textContaining('AMMO ')).data;
     expect(ammoAfter, isNot(ammoBefore));
@@ -268,13 +322,10 @@ void main() {
     },
   );
 
-  testWidgets(
-    'YouTube selection loads in-app WebView',
-    (tester) async {
-      // Skipped: requires WebViewPlatform implementation in tests
-      // await openTool(tester, 'Ютуб');
-      // expect(find.byType(WebViewWidget), findsOneWidget);
-      // await closeTool(tester);
-    },
-  );
+  testWidgets('YouTube selection loads in-app WebView', (tester) async {
+    // Skipped: requires WebViewPlatform implementation in tests
+    // await openTool(tester, 'Ютуб');
+    // expect(find.byType(WebViewWidget), findsOneWidget);
+    // await closeTool(tester);
+  });
 }

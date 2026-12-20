@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../app/layout_breakpoints.dart';
+import '../../core_abstraction/app_settings_provider.dart';
 import '../../core_abstraction/core_config_provider.dart';
 import '../../core_abstraction/proxy_node.dart';
 import '../../l10n/strings.dart';
@@ -79,6 +80,28 @@ final _serverLeavesProvider = Provider.autoDispose((ref) {
   return (leaves: leaves, byId: {for (final leaf in leaves) leaf.id: leaf});
 });
 
+final _subscriptionViewsProvider = Provider.autoDispose((ref) {
+  final subscriptions = ref.watch(
+    coreConfigProvider.select((c) => c.subscriptions),
+  );
+  return {
+    for (final subscription in subscriptions)
+      subscription.id: _visibleSubscription(subscription.root),
+  };
+});
+
+({List<ProxyNode> nodes, List<ServerLeaf> leaves}) _visibleSubscription(
+  ProxyNode root,
+) {
+  final visible = filterHidden(root);
+  final nodes = switch (visible) {
+    ServerGroup(:final children) => children,
+    final ServerLeaf leaf => <ProxyNode>[leaf],
+    _ => const <ProxyNode>[],
+  };
+  return (nodes: nodes, leaves: flattenLeaves(nodes));
+}
+
 class _ServerListContentState extends ConsumerState<ServerListContent> {
   final _searchController = TextEditingController();
   String _query = '';
@@ -125,6 +148,10 @@ class _ServerListContentState extends ConsumerState<ServerListContent> {
     final config = ref.watch(coreConfigProvider);
     final (leaves: allLeaves, :byId) = ref.watch(_serverLeavesProvider);
     final searching = _query.isNotEmpty;
+    final showFolders = ref.watch(
+      appSettingsProvider.select((s) => s.showSubscriptionFolders),
+    );
+    final subscriptionViews = ref.watch(_subscriptionViewsProvider);
     final results = searching
         ? ref.watch(_searchResultsProvider(_query))
         : null;
@@ -179,7 +206,7 @@ class _ServerListContentState extends ConsumerState<ServerListContent> {
       final name = await showSimpleTextDialog(
         context,
         title: 'Переименовать сервер',
-        placeholder: current?.name ?? 'Имя сервера',
+        placeholder: current?.fullName ?? 'Имя сервера',
       );
       if (name == null || name.trim().isEmpty || !context.mounted) return;
       controller.renameServer(leafId, name.trim());
@@ -395,6 +422,29 @@ class _ServerListContentState extends ConsumerState<ServerListContent> {
                       ),
                     ),
                   ),
+                  if (!searching && config.subscriptions.isNotEmpty)
+                    Semantics(
+                      label: showFolders
+                          ? S.hideSubscriptionFolders
+                          : S.showSubscriptionFolders,
+                      toggled: showFolders,
+                      child: PortIconButton.ghost(
+                        key: const ValueKey('toggle-subscription-folders'),
+                        icon: Icon(
+                          showFolders
+                              ? LucideIcons.folderOpen
+                              : LucideIcons.list,
+                          size: 16,
+                        ),
+                        onPressed: () => ref
+                            .read(appSettingsProvider.notifier)
+                            .update(
+                              (s) => s.copyWith(
+                                showSubscriptionFolders: !showFolders,
+                              ),
+                            ),
+                      ),
+                    ),
                   if (searching)
                     Semantics(
                       label: S.clearServerSearch,
@@ -433,7 +483,7 @@ class _ServerListContentState extends ConsumerState<ServerListContent> {
                     ),
                   )
                 : CustomScrollView(
-                    key: ValueKey(searching),
+                    key: ValueKey((searching, showFolders)),
                     slivers: [
                       if ((results?[null] ??
                               (searching ? const [] : config.standaloneNodes))
@@ -445,6 +495,7 @@ class _ServerListContentState extends ConsumerState<ServerListContent> {
                             nodes: searching
                                 ? results![null]!
                                 : config.standaloneNodes,
+                            useFullNames: searching,
                             selectedLeafId: selectedId,
                             onSelectLeaf: onSelectLeaf,
                             onSelectVariant: onSelectVariant,
@@ -483,15 +534,16 @@ class _ServerListContentState extends ConsumerState<ServerListContent> {
                                 onPing: () => onPingGroup(
                                   searching
                                       ? results![subscription.id]!
-                                      : flattenLeaves([subscription.root]),
+                                      : subscriptionViews[subscription.id]!
+                                            .leaves,
                                 ),
                                 pinging:
                                     pingingLeafIds.isNotEmpty &&
                                     (searching
                                             ? results![subscription.id]!
-                                            : flattenLeaves([
-                                                subscription.root,
-                                              ]))
+                                            : subscriptionViews[subscription
+                                                      .id]!
+                                                  .leaves)
                                         .any(
                                           (leaf) =>
                                               pingingLeafIds.contains(leaf.id),
@@ -506,11 +558,10 @@ class _ServerListContentState extends ConsumerState<ServerListContent> {
                               asSliver: true,
                               nodes: searching
                                   ? results![subscription.id]!
-                                  : filterHiddenList(switch (subscription
-                                        .root) {
-                                      ServerGroup(:final children) => children,
-                                      final leaf => [leaf],
-                                    }),
+                                  : showFolders
+                                  ? subscriptionViews[subscription.id]!.nodes
+                                  : subscriptionViews[subscription.id]!.leaves,
+                              useFullNames: searching || !showFolders,
                               selectedLeafId: selectedId,
                               onSelectLeaf: onSelectLeaf,
                               onSelectVariant: onSelectVariant,
@@ -533,7 +584,9 @@ class _ServerListContentState extends ConsumerState<ServerListContent> {
                               pingingLeafIds: pingingLeafIds,
                               parentGroupId: subscription.root.id,
                               onSelectAuto: onSelectAuto,
-                              onReorder: searching ? null : onReorder,
+                              onReorder: searching || !showFolders
+                                  ? null
+                                  : onReorder,
                             ),
                           ),
                         ],

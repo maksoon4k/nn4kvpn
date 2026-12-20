@@ -139,7 +139,7 @@ class CoreConfigController extends Notifier<CoreConfig> {
 
       final newLeaf = ServerLeaf(
         id: const Uuid().v4(),
-        name: '${source.name} (копия)',
+        name: '${source.fullName} (копия)',
         icon: source.icon,
         hidden: source.hidden,
         variants: source.variants
@@ -568,7 +568,7 @@ List<ProxyNode> _removeLeafFromTreeList(List<ProxyNode> nodes, String leafId) =>
 
 /// Переименовывает лист [leafId] в дереве.
 ProxyNode _renameLeafInTree(ProxyNode node, String leafId, String name) {
-  if (node is ServerLeaf && node.id == leafId) return node.copyWith(name: name);
+  if (node is ServerLeaf && node.id == leafId) return node.copyWith(name: name, clearSourceName: true);
   if (node is ServerGroup) {
     return node.copyWith(
       children: node.children

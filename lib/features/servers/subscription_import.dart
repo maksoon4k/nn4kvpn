@@ -216,7 +216,7 @@ LinkImportResult _parseSubscriptionBody(
     lastRefreshedAt: DateTime.now(),
     customFields: customFields,
     xrayJsonProfiles: isJson,
-    root: isJson ? root : insertAutoSelectMarkers(root),
+    root: isJson || !autoGroup ? root : insertAutoSelectMarkers(root),
   );
 
   return SubscriptionImportResultOk(subscription, parsed.skipped);
@@ -324,6 +324,7 @@ Future<LinkImportResult> refreshSubscription(
     fetched,
     result.skipped,
     resetOrder: resetOrder,
+    autoGroup: autoGroup,
     fallbackDomains: fetchedFallbackDomains ?? current.fallbackDomains,
     urlOverride: workingUrl,
   );
@@ -446,6 +447,7 @@ LinkImportResult _mergeSubscription(
   Subscription fetched,
   List<ImportSkipped> skipped, {
   required bool resetOrder,
+  bool autoGroup = true,
   required List<String> fallbackDomains,
   String? urlOverride,
 }) {
@@ -458,7 +460,7 @@ LinkImportResult _mergeSubscription(
       : mergeSubscriptionTree(
           subscription.root,
           fetched.root,
-          groupNewLeaves: !fetched.xrayJsonProfiles,
+          groupNewLeaves: autoGroup && !fetched.xrayJsonProfiles,
         );
   final merged = Subscription(
     id: subscription.id,

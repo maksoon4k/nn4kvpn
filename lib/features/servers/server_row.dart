@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core_abstraction/proxy_node.dart';
 import '../../l10n/strings.dart';
 import '../../widgets/port_ui/port_ui.dart';
+import 'server_protocol_label.dart';
 import 'server_icon.dart';
 
 /// Строка сервера. Один вариант подключения — клик сразу выбирает сервер.
@@ -13,6 +14,8 @@ import 'server_icon.dart';
 /// строкой (см. ProxyTreeList), без поповеров/оверлеев.
 class ServerRow extends StatefulWidget {
   final ServerLeaf leaf;
+  final String? displayName;
+  final bool showProtocolSummary;
   final int depth;
   final bool selected;
   final bool expanded;
@@ -36,6 +39,8 @@ class ServerRow extends StatefulWidget {
   const ServerRow({
     super.key,
     required this.leaf,
+    this.displayName,
+    this.showProtocolSummary = false,
     required this.depth,
     required this.selected,
     required this.expanded,
@@ -145,7 +150,13 @@ class _ServerRowState extends State<ServerRow> {
 
   Widget _buildRow(Color background, {Widget? trailing}) {
     final hasVariantChoice = widget.leaf.variants.length > 1;
-    final variantLabel = widget.leaf.activeVariant?.label;
+    final active = widget.leaf.activeVariant;
+    final variantLabel =
+        active != null &&
+            widget.showProtocolSummary &&
+            !active.label.contains(' / JSON')
+        ? serverProtocolLabel(active.config)
+        : active?.label;
     final showVariantLabel = variantLabel != null && variantLabel.isNotEmpty;
 
     return MouseRegion(
@@ -210,7 +221,7 @@ class _ServerRowState extends State<ServerRow> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          widget.leaf.name,
+                          widget.displayName ?? widget.leaf.name,
                           maxLines: 2,
                           style: PortText.small,
                           overflow: TextOverflow.ellipsis,

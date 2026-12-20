@@ -153,11 +153,11 @@ Map<ServerLeaf, ServerLeaf> _matchLeaves(
 
   matchUnique((leaf) {
     final primary = endpoint(leaf);
-    return primary == null ? null : (primary, leaf.name);
+    return primary == null ? null : (primary, leaf.fullName);
   });
   matchUnique((leaf) {
     final address = _primaryAddress(leaf);
-    return address == null ? null : (address, leaf.name);
+    return address == null ? null : (address, leaf.fullName);
   });
   matchUnique(endpoint);
   matchUnique(_primaryAddress);
@@ -209,6 +209,7 @@ ServerLeaf _mergeLeaf(ServerLeaf old, ServerLeaf fresh) {
   return ServerLeaf(
     id: old.id,
     name: fresh.name,
+    sourceName: fresh.sourceName,
     // Пользовательская иконка — локальный выбор, не перезаписывается
     // данными подписки при рефреше (аналогично hidden/selection).
     icon: old.iconPath != null || old.icon != null ? old.icon : fresh.icon,

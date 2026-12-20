@@ -182,6 +182,11 @@ class AutoSelectMarker extends ProxyNode {
 }
 
 class ServerLeaf extends ProxyNode {
+  /// Full label from the subscription when a folder view shortens [name].
+  final String? sourceName;
+
+  String get fullName => sourceName ?? name;
+
   final List<ConnectionVariant> variants;
   final VariantSelection selection;
   final List<RoutingRule> routingRules; // [] = нет своих правил — весь
@@ -190,6 +195,7 @@ class ServerLeaf extends ProxyNode {
   const ServerLeaf({
     required super.id,
     required super.name,
+    this.sourceName,
     super.icon,
     super.iconPath,
     super.hidden,
@@ -213,30 +219,16 @@ class ServerLeaf extends ProxyNode {
     return variants.first;
   }
 
-  ServerLeaf withSelection(VariantSelection selection) => ServerLeaf(
-    id: id,
-    name: name,
-    icon: icon,
-    iconPath: iconPath,
-    hidden: hidden,
-    variants: variants,
-    selection: selection,
-    routingRules: routingRules,
-  );
+  ServerLeaf withSelection(VariantSelection selection) =>
+      copyWith(selection: selection);
 
-  ServerLeaf withRoutingRules(List<RoutingRule> routingRules) => ServerLeaf(
-    id: id,
-    name: name,
-    icon: icon,
-    iconPath: iconPath,
-    hidden: hidden,
-    variants: variants,
-    selection: selection,
-    routingRules: routingRules,
-  );
+  ServerLeaf withRoutingRules(List<RoutingRule> routingRules) =>
+      copyWith(routingRules: routingRules);
 
   ServerLeaf copyWith({
     String? name,
+    String? sourceName,
+    bool clearSourceName = false,
     String? icon,
     String? iconPath,
     bool clearIcon = false,
@@ -248,6 +240,7 @@ class ServerLeaf extends ProxyNode {
   }) => ServerLeaf(
     id: id,
     name: name ?? this.name,
+    sourceName: clearSourceName ? null : sourceName ?? this.sourceName,
     icon: clearIcon ? null : (icon ?? this.icon),
     iconPath: clearIconPath ? null : (iconPath ?? this.iconPath),
     hidden: hidden ?? this.hidden,
@@ -260,6 +253,7 @@ class ServerLeaf extends ProxyNode {
     return ServerLeaf(
       id: json['id'] as String,
       name: json['name'] as String,
+      sourceName: json['sourceName'] as String?,
       icon: json['icon'] as String?,
       iconPath: json['iconPath'] as String?,
       hidden: json['hidden'] as bool? ?? false,
@@ -268,7 +262,9 @@ class ServerLeaf extends ProxyNode {
           .toList(),
       selection: json['selection'] == null
           ? const AutoVariantSelection()
-          : VariantSelection.fromJson(json['selection'] as Map<String, dynamic>),
+          : VariantSelection.fromJson(
+              json['selection'] as Map<String, dynamic>,
+            ),
       routingRules: ((json['routingRules'] as List?) ?? const [])
           .map((r) => RoutingRule.fromJson(r as Map<String, dynamic>))
           .toList(),
@@ -280,6 +276,7 @@ class ServerLeaf extends ProxyNode {
     'type': 'leaf',
     'id': id,
     'name': name,
+    'sourceName': ?sourceName,
     if (icon != null) 'icon': icon,
     if (iconPath != null) 'iconPath': iconPath,
     'hidden': hidden,
@@ -292,10 +289,15 @@ class ServerLeaf extends ProxyNode {
 /// Ищет [ServerLeaf] с [leafId] в дереве и возвращает копию дерева с его
 /// [ServerLeaf.selection], заменённым на выбор [variantId]. Остальные узлы
 /// возвращаются как есть.
-ProxyNode replaceLeafSelection(ProxyNode node, String leafId, String variantId) {
+ProxyNode replaceLeafSelection(
+  ProxyNode node,
+  String leafId,
+  String variantId,
+) {
   return switch (node) {
-    ServerLeaf leaf when leaf.id == leafId =>
-      leaf.withSelection(ManualVariantSelection(variantId)),
+    ServerLeaf leaf when leaf.id == leafId => leaf.withSelection(
+      ManualVariantSelection(variantId),
+    ),
     ServerLeaf leaf => leaf,
     AutoSelectMarker marker => marker,
     ServerGroup group => ServerGroup(
@@ -350,7 +352,11 @@ ProxyNode setNodeHidden(ProxyNode node, String nodeId, bool hidden) {
 /// возвращаются как есть — используется, когда пользователь кликает "Авто"
 /// на группе (см. `pick_best_by_latency.dart`), чтобы запомнить сам факт
 /// выбора авто-режима для этой группы, см. ROADMAP.md, трек 5.
-ProxyNode setGroupStrategy(ProxyNode node, String groupId, GroupStrategy strategy) {
+ProxyNode setGroupStrategy(
+  ProxyNode node,
+  String groupId,
+  GroupStrategy strategy,
+) {
   return switch (node) {
     ServerLeaf leaf => leaf,
     AutoSelectMarker marker => marker,
@@ -441,7 +447,8 @@ bool _containsGroup(ProxyNode node, String groupId) {
     ServerLeaf() => false,
     AutoSelectMarker() => false,
     ServerGroup group =>
-      group.id == groupId || group.children.any((c) => _containsGroup(c, groupId)),
+      group.id == groupId ||
+          group.children.any((c) => _containsGroup(c, groupId)),
   };
 }
 
@@ -477,9 +484,15 @@ ProxyNode _insertNode(
   };
 }
 
-List<ProxyNode> _insertAt(List<ProxyNode> children, int index, ProxyNode toInsert) {
+List<ProxyNode> _insertAt(
+  List<ProxyNode> children,
+  int index,
+  ProxyNode toInsert,
+) {
   // AutoSelectMarker всегда остаётся первым элементом группы.
-  final minIndex = children.isNotEmpty && children.first is AutoSelectMarker ? 1 : 0;
+  final minIndex = children.isNotEmpty && children.first is AutoSelectMarker
+      ? 1
+      : 0;
   final clamped = index.clamp(minIndex, children.length);
   return [
     ...children.sublist(0, clamped),

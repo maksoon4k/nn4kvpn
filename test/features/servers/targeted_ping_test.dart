@@ -201,7 +201,12 @@ void main() {
                   ServerGroup(
                     id: 'sub-folder',
                     name: 'Subscription folder',
-                    children: [fixture('sub-a'), fixture('sub-b')],
+                    children: [
+                      fixture(
+                        'sub-a',
+                      ).copyWith(sourceName: 'Germany TCP Reality — sub-a'),
+                      fixture('sub-b'),
+                    ],
                   ),
                   fixture('sub-outside'),
                 ],
@@ -219,7 +224,10 @@ void main() {
           overrides: [
             appSettingsProvider.overrideWith(
               () => MemorySettings(
-                const AppSettings(lastSelectedServerId: 'outside'),
+                const AppSettings(
+                  lastSelectedServerId: 'outside',
+                  showSubscriptionFolders: true,
+                ),
               ),
             ),
             coreConfigProvider.overrideWith(() => FixturePanelConfig(config)),
@@ -288,6 +296,24 @@ void main() {
           await tap(tester, 'clear-server-search');
           expect(find.text('Standalone folder'), findsOneWidget);
           expect(find.text('standalone-b'), findsNothing);
+        },
+      );
+
+      testWidgets(
+        'flat subscription display skips stored folders and keeps full names',
+        (tester) async {
+          final settings = container.read(appSettingsProvider.notifier);
+          settings.update((s) => s.copyWith(showSubscriptionFolders: false));
+          await host(tester);
+          expect(find.text('Subscription folder'), findsNothing);
+          expect(find.text('Germany TCP Reality — sub-a'), findsOneWidget);
+          expect(find.text('VLESS / TCP'), findsWidgets);
+          expect(find.text('Standalone folder'), findsOneWidget);
+          final original = container.read(coreConfigProvider);
+          await tap(tester, 'toggle-subscription-folders');
+          expect(find.text('Subscription folder'), findsOneWidget);
+          expect(find.text('Germany TCP Reality — sub-a'), findsNothing);
+          expect(container.read(coreConfigProvider), same(original));
         },
       );
 

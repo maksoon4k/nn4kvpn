@@ -18,8 +18,8 @@ Map<String?, List<ServerLeaf>> searchServers(CoreConfig config, String query) {
         for (final child in children) {
           visit(child, subscriptionId, path);
         }
-      case ServerLeaf(:final name, :final variants):
-        final nameAndFolders = '$ancestors ${name.toLowerCase()}';
+      case ServerLeaf(:final fullName, :final variants):
+        final nameAndFolders = '$ancestors ${fullName.toLowerCase()}';
         bool matches(String haystack) => terms.every(haystack.contains);
         if (matches(nameAndFolders) ||
             variants.any((variant) {

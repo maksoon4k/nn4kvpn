@@ -27,7 +27,7 @@ class _Entry {
 /// части.
 List<ProxyNode> groupLeavesByName(List<ServerLeaf> leaves) {
   final entries = leaves
-      .map((leaf) => _Entry(leaf: leaf, segments: _tokenize(leaf.name)))
+      .map((leaf) => _Entry(leaf: leaf, segments: _tokenize(leaf.fullName)))
       .toList();
   return _group(entries, null, 0);
 }
@@ -120,13 +120,7 @@ ServerLeaf _toLeaf(_Entry entry, String? parentGroupName, int offset) {
   }
 
   final leaf = entry.leaf;
-  return ServerLeaf(
-    id: leaf.id,
-    name: name,
-    icon: leaf.icon,
-    hidden: leaf.hidden,
-    variants: leaf.variants,
-    selection: leaf.selection,
-    routingRules: leaf.routingRules,
-  );
+  return name == leaf.name
+      ? leaf
+      : leaf.copyWith(name: name, sourceName: leaf.fullName);
 }

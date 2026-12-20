@@ -1,6 +1,13 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart' show Colors, Icons, Material, Slider, CircularProgressIndicator, LinearProgressIndicator;
+import 'package:flutter/material.dart'
+    show
+        Colors,
+        Icons,
+        Material,
+        Slider,
+        CircularProgressIndicator,
+        LinearProgressIndicator;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +18,8 @@ import '../../widgets/port_ui/port_ui.dart';
 import 'tools/doom_game.dart';
 import 'tools/minecraft_tool.dart';
 import 'tools/minesweeper_tool.dart';
+import 'tools/meteor_range.dart';
+import 'tools/orbit_courier.dart';
 import 'tools/recorder_tool.dart';
 import 'tools/youtube_tool.dart';
 
@@ -20,10 +29,7 @@ import 'tools/youtube_tool.dart';
 class ParodyToolsMenu extends ConsumerStatefulWidget {
   final RecorderTool Function()? recorderFactory;
 
-  const ParodyToolsMenu({
-    super.key,
-    this.recorderFactory,
-  });
+  const ParodyToolsMenu({super.key, this.recorderFactory});
 
   @override
   ConsumerState<ParodyToolsMenu> createState() => _ParodyToolsMenuState();
@@ -103,7 +109,8 @@ class _ParodyToolsMenuState extends ConsumerState<ParodyToolsMenu> {
           'DOOM',
           const DoomGame(),
           maxWidth: 620,
-          description: 'Рейкастер-FPS в духе классического DOOM. WASD — идти, ←/→ — поворот, Space — стрелять.',
+          description:
+              'Рейкастер-FPS в духе классического DOOM. WASD — идти, ←/→ — поворот, Space — стрелять.',
         ),
       ),
       _ToolEntry(
@@ -120,6 +127,28 @@ class _ParodyToolsMenuState extends ConsumerState<ParodyToolsMenu> {
           maxWidth: 820,
           description:
               'Лёгкая самостоятельная 3D-песочница без тяжёлого игрового движка.',
+        ),
+      ),
+      _ToolEntry(
+        'Метеорный тир',
+        Icons.adjust,
+        () => _show(
+          'Метеорный тир',
+          const MeteorRange(),
+          maxWidth: 720,
+          description:
+              'Потяни шар назад и отпусти. На клавиатуре стрелки ↑ и ↓ задают угол, пробел запускает шар.',
+        ),
+      ),
+      _ToolEntry(
+        'Орбитальный курьер',
+        Icons.sync,
+        () => _show(
+          'Орбитальный курьер',
+          const OrbitCourier(),
+          maxWidth: 620,
+          description:
+              'Меняй орбиту тапом или пробелом, чтобы проскочить мимо красных шлюзов.',
         ),
       ),
       _ToolEntry(
@@ -153,23 +182,23 @@ class _ParodyToolsMenuState extends ConsumerState<ParodyToolsMenu> {
       _ToolEntry(
         'Фейковый хак',
         Icons.bug_report,
-              () => _show(
-                'Фейковый хак',
-                const _FakeHack(),
-                description: 'Терминал хакерской имитации.',
-              ),
-            ),
-        _ToolEntry('Сапёр', Icons.grid_on, () {
-          final exit = ref.read(safeAppExitProvider);
-          _show(
-            'Сапёр',
-            MinesweeperTool(onLoss: exit.exit),
-            maxWidth: 480,
-            description:
-                'Первый ход безопасен. Проигрыш может закрыть NN4K — см. переключатель ниже.',
-          );
-        }),
-      ];
+        () => _show(
+          'Фейковый хак',
+          const _FakeHack(),
+          description: 'Терминал хакерской имитации.',
+        ),
+      ),
+      _ToolEntry('Сапёр', Icons.grid_on, () {
+        final exit = ref.read(safeAppExitProvider);
+        _show(
+          'Сапёр',
+          MinesweeperTool(onLoss: exit.exit),
+          maxWidth: 480,
+          description:
+              'Первый ход безопасен. Проигрыш может закрыть NN4K — см. переключатель ниже.',
+        );
+      }),
+    ];
 
     // An overflowing Stack can paint outside a 40px trigger, but Flutter will
     // not hit-test that overflow. Put the list in the full-screen Overlay and

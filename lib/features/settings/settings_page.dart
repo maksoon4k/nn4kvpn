@@ -593,11 +593,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ],
         ],
       ),
-      _SettingsSection.subscription => PortSwitch(
-        value: settings.autoGroupSubscriptions,
-        label: Text(S.autoGroupLabel),
-        onChanged: (value) =>
-            notifier.update((s) => s.copyWith(autoGroupSubscriptions: value)),
+      _SettingsSection.subscription => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PortSwitch(
+            value: settings.showSubscriptionFolders,
+            label: Text(S.showSubscriptionFolders),
+            onChanged: (value) => notifier.update(
+              (s) => s.copyWith(showSubscriptionFolders: value),
+            ),
+          ),
+          const SizedBox(height: 12),
+          PortSwitch(
+            value: settings.autoGroupSubscriptions,
+            label: Text(S.autoGroupLabel),
+            onChanged: (value) => notifier.update(
+              (s) => s.copyWith(autoGroupSubscriptions: value),
+            ),
+          ),
+        ],
       ),
       _SettingsSection.routing => _RoutingPresetsSection(
         settings: settings,

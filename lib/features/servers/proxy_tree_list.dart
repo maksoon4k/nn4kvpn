@@ -20,6 +20,7 @@ import 'server_row.dart';
 class ProxyTreeList extends ConsumerWidget {
   final List<ProxyNode> nodes;
   final bool asSliver;
+  final bool useFullNames;
   final int depth;
   final String? selectedLeafId;
   final ValueChanged<String> onSelectLeaf;
@@ -75,6 +76,7 @@ class ProxyTreeList extends ConsumerWidget {
     super.key,
     required this.nodes,
     this.asSliver = false,
+    this.useFullNames = false,
     this.depth = 0,
     required this.selectedLeafId,
     required this.onSelectLeaf,
@@ -196,7 +198,7 @@ class ProxyTreeList extends ConsumerWidget {
               _dragWrap(
                 nodeId: leaf.id,
                 ancestors: row.ancestors,
-                feedbackLabel: leaf.name,
+                feedbackLabel: useFullNames ? leaf.fullName : leaf.name,
                 feedbackIcon: leaf.icon,
                 // Дроп на строку сервера = встать перед ним на этом же
                 // уровне.
@@ -204,6 +206,8 @@ class ProxyTreeList extends ConsumerWidget {
                     onReorder!(draggedId, ownParentId, row.index),
                 child: ServerRow(
                   leaf: leaf,
+                  displayName: useFullNames ? leaf.fullName : null,
+                  showProtocolSummary: useFullNames,
                   depth: depth,
                   selected: leaf.id == selectedLeafId,
                   expanded: expanded.contains(leaf.id),

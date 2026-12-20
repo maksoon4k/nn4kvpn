@@ -44,6 +44,38 @@ String _mjBody(Subscription subscription) => jsonEncode({
 
 void main() {
   test(
+    'refresh of flat link subscriptions appends matching names without making folders',
+    () async {
+      var body = 'vless://a@one.example:443#Germany%20TCP%20One';
+      final client = MockClient((_) async => http.Response(body, 200));
+      addTearDown(client.close);
+      final initial =
+          await importLink(
+                'https://example.test/links',
+                client: client,
+                autoGroup: false,
+              )
+              as SubscriptionImportResultOk;
+      body +=
+          '\nvless://b@two.example:443#Germany%20TCP%20Two'
+          '\nvless://c@three.example:443#Germany%20TCP%20Three';
+      final refreshed =
+          await refreshSubscription(
+                initial.subscription,
+                client: client,
+                autoGroup: false,
+              )
+              as SubscriptionImportResultOk;
+      final children = (refreshed.subscription.root as ServerGroup).children;
+      expect(children.cast<ServerLeaf>().map((leaf) => leaf.fullName), [
+        'Germany TCP One',
+        'Germany TCP Two',
+        'Germany TCP Three',
+      ]);
+    },
+  );
+
+  test(
     'keeps named profiles on the same host through refresh and reset',
     () async {
       var body =

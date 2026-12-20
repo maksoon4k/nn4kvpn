@@ -4,6 +4,7 @@ import '../../core_abstraction/proxy_node.dart';
 import '../../core_abstraction/server_config.dart';
 import 'derive_server_icon.dart';
 import 'import_result.dart';
+import 'server_protocol_label.dart';
 
 const _uuid = Uuid();
 
@@ -33,7 +34,7 @@ List<ServerLeaf> importedServersToLeaves(List<ImportedServer> servers) {
 
     final variants = group.map((server) {
       final label = jsonProfile
-          ? _jsonVariantLabel(server.config)
+          ? serverProtocolLabel(server.config, json: true)
           : _variantLabel(server.config);
       return ConnectionVariant(
         id: _uuid.v4(),
@@ -101,36 +102,4 @@ String _vlessVariantLabel(VlessConfig config) {
     VlessSecurity.reality => 'Reality',
   };
   return security == null ? network : '$network $security';
-}
-
-String _jsonVariantLabel(ServerConfig config) {
-  final (
-    String protocol,
-    String transport,
-    String? security,
-  ) = switch (config) {
-    VlessConfig(:final network, :final security) => (
-      'VLESS',
-      network.name.toUpperCase(),
-      security == VlessSecurity.none ? null : security.name.toUpperCase(),
-    ),
-    Hysteria2Config() => ('HYSTERIA2', 'QUIC', 'TLS'),
-    VmessConfig(:final network, :final tls) => (
-      'VMESS',
-      network.name.toUpperCase(),
-      tls ? 'TLS' : null,
-    ),
-    TrojanConfig(:final network, :final tls) => (
-      'TROJAN',
-      network.name.toUpperCase(),
-      tls ? 'TLS' : null,
-    ),
-    ShadowsocksConfig() => ('SHADOWSOCKS', 'TCP', null),
-    ForwardProxyConfig(:final socks, :final tls) => (
-      socks ? 'SOCKS5' : 'HTTP CONNECT',
-      'TCP',
-      tls ? 'TLS' : null,
-    ),
-  };
-  return [protocol, transport, ?security, 'JSON'].join(' / ');
 }
