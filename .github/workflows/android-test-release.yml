@@ -28,9 +28,11 @@ jobs:
           curl -fsSL --retry 2 -o flutter.tar.xz https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.1-stable.tar.xz
           echo '4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678  flutter.tar.xz' | sha256sum --check
           tar -xf flutter.tar.xz
+          rm -- flutter.tar.xz
           curl -fsSL --retry 2 -o go.tar.gz https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
           echo '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go.tar.gz' | sha256sum --check
           tar -xzf go.tar.gz
+          rm -- go.tar.gz
           printf '%s\n' "$RUNNER_TEMP/flutter/bin" "$RUNNER_TEMP/go/bin" "$RUNNER_TEMP/go-tools" >> "$GITHUB_PATH"
           printf 'JAVA_HOME=%s\n' "$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
       - name: Install Android SDK packages
@@ -38,12 +40,22 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$JAVA_HOME/bin:$PATH"
+          export ANDROID_HOME="$RUNNER_TEMP/nn4k-android-sdk"
+          sdk_tools="$RUNNER_TEMP/android-command-line-tools.zip"
+          curl -fsSL --retry 2 -o "$sdk_tools" https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip
+          (cd "$RUNNER_TEMP" && echo '004febf4fc1c08a429c3a8bb9811ce5b48c69652  android-command-line-tools.zip' | sha1sum --check)
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          unzip -q "$sdk_tools" -d "$RUNNER_TEMP/nn4k-sdk-tools"
+          mv "$RUNNER_TEMP/nn4k-sdk-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/24.0"
+          rm -- "$sdk_tools"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/24.0/bin/sdkmanager"
           set +o pipefail
-          yes | sdkmanager --licenses > /dev/null
+          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses > /dev/null
           status=${PIPESTATUS[1]}
           set -o pipefail
           test "$status" -eq 0
-          sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-35' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1' 'platform-tools'
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$ANDROID_HOME" "$ANDROID_HOME" >> "$GITHUB_ENV"
       - name: Compile the pinned Android Xray core
         shell: bash
         run: |
