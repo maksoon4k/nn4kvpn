@@ -1,0 +1,151 @@
+name: Android Test Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nn4k-android-test-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository_id == '1468003190' && github.ref == 'refs/heads/main' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install verified Flutter and Go
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 -o flutter.tar.xz https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.1-stable.tar.xz
+          echo '4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678  flutter.tar.xz' | sha256sum --check
+          tar -xf flutter.tar.xz
+          curl -fsSL --retry 2 -o go.tar.gz https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+          echo '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go.tar.gz' | sha256sum --check
+          tar -xzf go.tar.gz
+          printf '%s\n' "$RUNNER_TEMP/flutter/bin" "$RUNNER_TEMP/go/bin" "$RUNNER_TEMP/go-tools" >> "$GITHUB_PATH"
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$JAVA_HOME/bin:$PATH"
+          set +o pipefail
+          yes | sdkmanager --licenses > /dev/null
+          status=${PIPESTATUS[1]}
+          set -o pipefail
+          test "$status" -eq 0
+          sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - name: Compile the pinned Android Xray core
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          export GOBIN="$RUNNER_TEMP/go-tools" GOTOOLCHAIN=local
+          ref=$(sed -n 's/^ANDROID_XRAY_REF=//p' scripts/core_versions.env)
+          mobile=$(sed -n 's/^ANDROID_GOMOBILE_VERSION=//p' scripts/core_versions.env)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ && "$mobile" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-[0-9a-f]+$ ]]
+          git init -q "$RUNNER_TEMP/android-xray"
+          cd "$RUNNER_TEMP/android-xray"
+          git fetch --depth=1 https://github.com/2dust/AndroidLibXrayLite.git "$ref"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$ref"
+          go install "golang.org/x/mobile/cmd/gomobile@$mobile" "golang.org/x/mobile/cmd/gobind@$mobile"
+          go mod download
+          go mod verify
+          gomobile bind -target=android/arm64 -androidapi 24 -trimpath '-ldflags=-s -w -buildid= -checklinkname=0' -o "$GITHUB_WORKSPACE/android/app/libs/libv2ray.aar" ./
+      - name: Build and verify the ARM64 APK
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$JAVA_HOME/bin:$PATH"
+          version=$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+$/\1/p' pubspec.yaml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          flutter pub get --enforce-lockfile
+          flutter build apk --release --target-platform android-arm64 --split-per-abi --no-pub
+          apk=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs "$apk" > signer.txt
+          grep -F 'CN=Android Debug' signer.txt
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt2" dump badging "$apk" > apk-info.txt
+          grep -F "versionName='$version'" apk-info.txt
+          grep -Ex "native-code: 'arm64-v8a' *" apk-info.txt
+          unzip -Z1 "$apk" > apk-contents.txt
+          grep -Fx 'lib/arm64-v8a/libgojni.so' apk-contents.txt
+          mkdir release-android
+          cp "$apk" "release-android/NN4K-$version-android-arm64-test.apk"
+          (cd release-android && sha256sum "NN4K-$version-android-arm64-test.apk" > "NN4K-$version-android-arm64-test.apk.sha256")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-test-apk
+          path: release-android/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-test-apk
+      - name: Publish the verified Android prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          repo="$GITHUB_REPOSITORY"
+          tag="android-v$VERSION-test"
+          apk="NN4K-$VERSION-android-arm64-test.apk"
+          sha256sum --check "$apk.sha256"
+          if gh release view "$tag" -R "$repo" --json isDraft > release.json 2> lookup.log; then
+            echo 'An Android release already exists for this version.' >&2
+            exit 1
+          fi
+          grep -qi 'release not found' lookup.log
+          cat > notes.md <<'NOTES'
+          ## Android ARM64 · тестовая сборка
+
+          Для Android 7.0 и новее. APK подписан тестовым ключом сборки и устанавливается вручную. Если предыдущий APK подписан другим ключом, Android не сможет установить обновление поверх него. Сохраните настройки и подписки перед удалением старого приложения.
+
+          Xray JSON-профили отображаются отдельными строками с полными названиями и флагами. После установки обновите подписку, чтобы перестроить старый список.
+
+          В пакете встроено ядро Xray-core. Исходники и условия MPL 2.0 доступны в [Xray-core v26.11.9](https://github.com/XTLS/Xray-core/tree/v26.11.9). Нативная обёртка собрана из [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite/tree/b5a377087e74eaa34e86718710b04c50f4b767f5).
+          NOTES
+          gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "NN4K $VERSION · Android test" --notes-file notes.md
+          release_id=$(gh release view "$tag" --repo "$repo" --json databaseId,isDraft,isPrerelease,targetCommitish --jq 'select(.isDraft and .isPrerelease and .targetCommitish == env.GITHUB_SHA).databaseId')
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          gh release upload "$tag" "$apk" "$apk.sha256" --repo "$repo"
+          gh api "repos/$repo/releases/$release_id" > uploaded.json
+          python3 - "$apk" <<'PY'
+          import hashlib, json, pathlib, os, sys
+          release = json.loads(pathlib.Path('uploaded.json').read_text())
+          assert release['draft'] and release['prerelease']
+          assert release['target_commitish'] == os.environ['GITHUB_SHA']
+          assets = release['assets']
+          names = {sys.argv[1], sys.argv[1] + '.sha256'}
+          assert len(assets) == len(names) and {asset['name'] for asset in assets} == names
+          for asset in assets:
+              file = pathlib.Path(asset['name'])
+              with file.open('rb') as binary:
+                  digest = hashlib.file_digest(binary, 'sha256').hexdigest()
+              assert asset['state'] == 'uploaded' and asset['digest'] == f'sha256:{digest}'
+              assert asset['size'] == file.stat().st_size
+          PY
+          gh release edit "$tag" --repo "$repo" --draft=false --prerelease --latest=false
