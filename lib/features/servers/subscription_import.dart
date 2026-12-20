@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
@@ -9,6 +11,7 @@ import '../../app/bounded_http.dart';
 import '../../core_abstraction/mj_payload.dart';
 import '../../core_abstraction/proxy_node.dart';
 import '../../core_abstraction/subscription.dart';
+import '../../l10n/app_locale.dart';
 import '../../l10n/strings.dart';
 import 'base64_subscription_parser.dart';
 import 'group_leaves_by_name.dart';
@@ -69,63 +72,53 @@ const _defaultDomainTimeout = Duration(milliseconds: 2500);
 const maxSubscriptionBytes = 8 * 1024 * 1024;
 const maxFallbackDomainAttempts = 16;
 
-/// Разбирает то, что пользователь вставил в поле "Добавить сервер" — как
-/// делают остальные клиенты, это всегда ссылка: либо `vless://...`/
-/// `hysteria2://...`(`hy2://`), либо http(s):// адрес подписки.
+String normalizeImportLink(String rawInput) {
+  final cleaned = rawInput.trim();
+  final separator = cleaned.indexOf('://');
+  return separator > 0 && separator < 32
+      ? cleaned.substring(0, separator).toLowerCase() +
+            cleaned.substring(separator)
+      : cleaned;
+}
+
 Future<LinkImportResult> importLink(
   String rawInput, {
   bool autoGroup = true,
   Duration timeout = _defaultDomainTimeout,
   http.Client? client,
 }) async {
-  final link = rawInput.trim();
-
-  if (link.startsWith('vless://')) {
-    try {
-      final parsed = parseVlessLink(link);
-      final leaves = importedServersToLeaves([
-        ImportedServer(name: parsed.name, config: parsed.config),
-      ]);
-      return SingleServerImportResult(leaves.single);
-    } on VlessLinkFormatException catch (e) {
-      return LinkImportFailure(e.message);
-    }
-  }
-
-  if (link.startsWith('hysteria2://') || link.startsWith('hy2://')) {
-    try {
-      final parsed = parseHysteria2Link(link);
-      final leaves = importedServersToLeaves([
-        ImportedServer(name: parsed.name, config: parsed.config),
-      ]);
-      return SingleServerImportResult(leaves.single);
-    } on Hysteria2LinkFormatException catch (e) {
-      return LinkImportFailure(e.message);
-    }
-  }
-
-  if (link.startsWith('vmess://') ||
-      link.startsWith('trojan://') ||
-      link.startsWith('ss://')) {
-    try {
-      final parsed = tryParsePopularLink(link);
-      if (parsed == null) return LinkImportFailure(S.expectedLinkError);
-      final leaves = importedServersToLeaves([
-        ImportedServer(name: parsed.name, config: parsed.config),
-      ]);
-      return SingleServerImportResult(leaves.single);
-    } on PopularLinkFormatException catch (e) {
-      return LinkImportFailure(e.message);
-    } on FormatException catch (e) {
-      return LinkImportFailure(e.message);
-    }
-  }
+  final link = normalizeImportLink(rawInput);
 
   if (!link.startsWith('http://') && !link.startsWith('https://')) {
-    return LinkImportFailure(S.expectedLinkError);
+    try {
+      final ImportedServer? server;
+      if (link.startsWith('vless://')) {
+        final parsed = parseVlessLink(link);
+        server = ImportedServer(name: parsed.name, config: parsed.config);
+      } else if (link.startsWith('hysteria2://') || link.startsWith('hy2://')) {
+        final parsed = parseHysteria2Link(link);
+        server = ImportedServer(name: parsed.name, config: parsed.config);
+      } else {
+        final parsed = tryParsePopularLink(link);
+        server = parsed == null
+            ? null
+            : ImportedServer(name: parsed.name, config: parsed.config);
+      }
+      if (server == null) return LinkImportFailure(S.expectedLinkError);
+      return SingleServerImportResult(importedServersToLeaves([server]).single);
+    } on VlessLinkFormatException catch (error) {
+      return LinkImportFailure(error.message);
+    } on Hysteria2LinkFormatException catch (error) {
+      return LinkImportFailure(error.message);
+    } on PopularLinkFormatException catch (error) {
+      return LinkImportFailure(error.message);
+    } on FormatException {
+      return LinkImportFailure(S.expectedLinkError);
+    } on ArgumentError {
+      return LinkImportFailure(S.expectedLinkError);
+    }
   }
 
-  final String body;
   final http.Response response;
   try {
     final source = Uri.tryParse(link);
@@ -143,7 +136,6 @@ Future<LinkImportResult> importLink(
     if (response.statusCode != 200) {
       return LinkImportFailure(S.downloadFailedHttp(response.statusCode));
     }
-    body = response.body;
   } on SocketException catch (e) {
     return DomainUnavailableFailure(S.downloadFailedGeneric(e));
   } on TimeoutException catch (e) {
@@ -152,27 +144,51 @@ Future<LinkImportResult> importLink(
     return LinkImportFailure(S.downloadFailedGeneric(e));
   }
 
-  final trimmedBody = body.trim();
+  return _parseDownloadedSubscription(
+    response.bodyBytes,
+    response.headers,
+    link,
+    autoGroup,
+  );
+}
 
-  // Magic JSON — проверяем раньше xray-json: оба формата начинаются с `{`,
-  // но MJ-конверт узнаётся по `schemaVersion`/`type` на верхнем уровне,
-  // которых у xray-json (`remarks`/`outbounds`) нет.
-  if (trimmedBody.startsWith('{')) {
-    final decoded = _tryDecodeJsonObject(trimmedBody);
-    if (decoded != null && MjPayload.looksLikePayload(decoded)) {
-      try {
+Future<LinkImportResult> _parseDownloadedSubscription(
+  Uint8List bytes,
+  Map<String, String> headers,
+  String link,
+  bool autoGroup,
+) {
+  final language = AppLocale.effective;
+  return Isolate.run(() {
+    AppLocale.effective = language;
+    return _parseSubscriptionBody(bytes, headers, link, autoGroup);
+  });
+}
+
+LinkImportResult _parseSubscriptionBody(
+  Uint8List bytes,
+  Map<String, String> headers,
+  String link,
+  bool autoGroup,
+) {
+  final body = utf8.decode(bytes, allowMalformed: true).trim();
+  final SubscriptionImportResult parsed;
+  if (body.startsWith('{') || body.startsWith('[')) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic> &&
+          MjPayload.looksLikePayload(decoded)) {
         return MjImportResultOk(MjPayload.fromJson(decoded));
-      } on FormatException catch (e) {
-        return LinkImportFailure(S.invalidMagicJson(e.message));
-      } catch (_) {
-        return LinkImportFailure(S.invalidMagicJson('Invalid profile data'));
       }
+      parsed = parseXraySubscriptionData(decoded);
+    } on FormatException catch (e) {
+      return LinkImportFailure(S.invalidMagicJson(e.message));
+    } on TypeError {
+      return LinkImportFailure(S.invalidMagicJson('Invalid profile data'));
     }
+  } else {
+    parsed = parseBase64Subscription(body);
   }
-
-  final parsed = trimmedBody.startsWith('{') || trimmedBody.startsWith('[')
-      ? _tryParseXray(trimmedBody)
-      : parseBase64Subscription(trimmedBody);
 
   if (parsed.servers.isEmpty) {
     return LinkImportFailure(S.noSupportedServersFound);
@@ -180,9 +196,9 @@ Future<LinkImportResult> importLink(
 
   final leaves = importedServersToLeaves(parsed.servers);
   final name = Uri.tryParse(link)?.host ?? S.defaultSubscriptionName;
-  final userinfo = _parseSubscriptionUserinfo(response.headers);
-  final announce = _parseAnnounce(response.headers);
-  final customFields = _parseCustomFields(response.headers);
+  final userinfo = _parseSubscriptionUserinfo(headers);
+  final announce = _parseAnnounce(headers);
+  final customFields = _parseCustomFields(headers);
 
   final subscription = Subscription(
     id: _uuid.v4(),
@@ -220,6 +236,7 @@ Future<LinkImportResult> refreshSubscription(
   bool autoGroup = true,
   bool resetOrder = false,
   http.Client? client,
+  Subscription? Function()? currentSubscription,
 }) async {
   final timeout = Duration(
     milliseconds: subscription.domainTimeoutMs.clamp(100, 30000),
@@ -230,7 +247,7 @@ Future<LinkImportResult> refreshSubscription(
     timeout: timeout,
     client: client,
   );
-  var fetchedFallbackDomains = subscription.fallbackDomains;
+  List<String>? fetchedFallbackDomains;
   // Не `null`, только если реально сработал фоллбек — тогда именно этот url
   // (а не то, что скажет тело ответа) должен стать новым `Subscription.url`.
   // Для xray-json/base64-источников `fetched.url` и так совпадает с ним
@@ -260,6 +277,15 @@ Future<LinkImportResult> refreshSubscription(
     }
   }
 
+  final current = currentSubscription == null
+      ? subscription
+      : currentSubscription();
+  if (current == null ||
+      current.url != subscription.url ||
+      current.lastRefreshedAt != subscription.lastRefreshedAt) {
+    return LinkImportFailure(S.subscriptionChangedDuringRefresh);
+  }
+
   // URL, добавленный как MJ 'subscriptions', продолжает возвращать тот же
   // конверт на рефреше (сервис — источник правды, не xray-json) — находим
   // в присланном наборе элемент с тем же id, что и у обновляемой подписки,
@@ -277,11 +303,11 @@ Future<LinkImportResult> refreshSubscription(
       return LinkImportFailure(S.subscriptionNoLongerInMj);
     }
     return _mergeSubscription(
-      subscription,
+      current,
       match,
       const [],
       resetOrder: resetOrder,
-      fallbackDomains: fetchedFallbackDomains,
+      fallbackDomains: fetchedFallbackDomains ?? current.fallbackDomains,
       urlOverride: workingUrl,
     );
   }
@@ -293,11 +319,11 @@ Future<LinkImportResult> refreshSubscription(
 
   final fetched = result.subscription;
   return _mergeSubscription(
-    subscription,
+    current,
     fetched,
     result.skipped,
     resetOrder: resetOrder,
-    fallbackDomains: fetchedFallbackDomains,
+    fallbackDomains: fetchedFallbackDomains ?? current.fallbackDomains,
     urlOverride: workingUrl,
   );
 }
@@ -439,7 +465,7 @@ LinkImportResult _mergeSubscription(
     fallbackDomains: fallbackDomains,
     fallbackDomainsUrl:
         fetched.fallbackDomainsUrl ?? subscription.fallbackDomainsUrl,
-    domainTimeoutMs: fetched.domainTimeoutMs,
+    domainTimeoutMs: subscription.domainTimeoutMs,
     root: root,
   );
   return SubscriptionImportResultOk(merged, skipped);
@@ -534,33 +560,6 @@ Map<String, String> _parseCustomFields(Map<String, String> headers) {
     return decoded.map((k, v) => MapEntry(k.toString(), v.toString()));
   } catch (_) {
     return const {};
-  }
-}
-
-Map<String, dynamic>? _tryDecodeJsonObject(String body) {
-  try {
-    final decoded = jsonDecode(body);
-    return decoded is Map<String, dynamic> ? decoded : null;
-  } on FormatException {
-    return null;
-  }
-}
-
-SubscriptionImportResult _tryParseXray(String body) {
-  try {
-    return parseXraySubscription(body);
-  } on FormatException catch (e) {
-    return SubscriptionImportResult(
-      servers: const [],
-      skipped: [ImportSkipped(label: 'xray-json', reason: e.message)],
-    );
-  } catch (_) {
-    return const SubscriptionImportResult(
-      servers: [],
-      skipped: [
-        ImportSkipped(label: 'xray-json', reason: 'Invalid profile data'),
-      ],
-    );
   }
 }
 

@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -19,7 +20,9 @@ import 'flatten_leaves.dart';
 import 'import_subscription_sheet.dart';
 import 'proxy_tree_list.dart';
 import 'selected_server_provider.dart';
+import 'server_search.dart';
 import 'subscription_info_panel.dart';
+import 'subscription_refresh_controller.dart';
 
 /// Открывает список серверов выезжающим снизу листом — мобильная раскладка
 /// (см. ROADMAP.md, трек 16), вызывается и плавающей кнопкой в
@@ -57,7 +60,7 @@ class ServerListPanel extends StatelessWidget {
 /// Содержимое списка серверов без внешней рамки/фиксированной ширины —
 /// переиспользуется и боковой панелью ([ServerListPanel]), и выезжающим
 /// снизу листом на мобильной раскладке ([showServerListBottomSheet]).
-class ServerListContent extends ConsumerWidget {
+class ServerListContent extends ConsumerStatefulWidget {
   /// Вызывается сразу после выбора сервера/варианта — на bottom sheet это
   /// закрывает лист, в боковой панели не передаётся (`null` — no-op).
   final VoidCallback? onAfterSelect;
@@ -65,9 +68,68 @@ class ServerListContent extends ConsumerWidget {
   const ServerListContent({super.key, this.onAfterSelect});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ServerListContent> createState() => _ServerListContentState();
+}
+
+final _searchResultsProvider = Provider.autoDispose.family((ref, String query) {
+  return searchServers(ref.watch(coreConfigProvider), query);
+});
+final _serverLeavesProvider = Provider.autoDispose((ref) {
+  final leaves = flattenAllLeaves(ref.watch(coreConfigProvider));
+  return (leaves: leaves, byId: {for (final leaf in leaves) leaf.id: leaf});
+});
+
+class _ServerListContentState extends ConsumerState<ServerListContent> {
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _setQuery(String value) {
+    final query = value.trim();
+    if (_query != query) setState(() => _query = query);
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    _setQuery('');
+  }
+
+  Future<void> _refreshAll() async {
+    final result = await ref
+        .read(bulkSubscriptionRefreshProvider.notifier)
+        .refreshAll();
+    if (!mounted || result == null) return;
+    final description = S.subscriptionRefreshSummary(
+      result.updated,
+      result.failed,
+    );
+    PortToaster.of(context).show(
+      PortToast(
+        title: Text(S.refreshAllSubscriptions),
+        description: Text(
+          result.skipped == 0
+              ? description
+              : '$description\n${S.subscriptionSkipped(result.skipped)}',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final config = ref.watch(coreConfigProvider);
-    final allLeaves = flattenAllLeaves(config);
+    final (leaves: allLeaves, :byId) = ref.watch(_serverLeavesProvider);
+    final searching = _query.isNotEmpty;
+    final results = searching
+        ? ref.watch(_searchResultsProvider(_query))
+        : null;
+    final matches = results?.values.expand((leaves) => leaves).toList();
+    final progress = ref.watch(bulkSubscriptionRefreshProvider);
     final selectedId =
         ref.watch(selectedServerIdProvider) ??
         (allLeaves.isNotEmpty ? allLeaves.first.id : null);
@@ -93,15 +155,15 @@ class ServerListContent extends ConsumerWidget {
 
     void onSelectLeaf(String id) {
       ref.read(selectedServerIdProvider.notifier).select(id);
-      onAfterSelect?.call();
       reconnectToLeafIfActive(id);
+      widget.onAfterSelect?.call();
     }
 
     void onSelectVariant(String leafId, String variantId) {
       ref.read(coreConfigProvider.notifier).selectVariant(leafId, variantId);
       ref.read(selectedServerIdProvider.notifier).select(leafId);
-      onAfterSelect?.call();
       reconnectToLeafIfActive(leafId);
+      widget.onAfterSelect?.call();
     }
 
     void onHideLeaf(String leafId) {
@@ -111,9 +173,9 @@ class ServerListContent extends ConsumerWidget {
     final controller = ref.read(coreConfigProvider.notifier);
 
     Future<void> onRenameLeaf(String leafId) async {
-      final current = flattenAllLeaves(ref.read(coreConfigProvider))
-          .where((l) => l.id == leafId)
-          .firstOrNull;
+      final current = flattenAllLeaves(
+        ref.read(coreConfigProvider),
+      ).where((l) => l.id == leafId).firstOrNull;
       final name = await showSimpleTextDialog(
         context,
         title: 'Переименовать сервер',
@@ -143,11 +205,7 @@ class ServerListContent extends ConsumerWidget {
       if (picked == null || picked.path == null || !context.mounted) return;
       final path = await importServerIcon(picked.path!);
       if (!context.mounted) return;
-      controller.setServerIcon(
-        leafId,
-        iconPath: path,
-        clearIconPath: false,
-      );
+      controller.setServerIcon(leafId, iconPath: path, clearIconPath: false);
     }
 
     Future<void> onRemoveGroup(String groupId) async {
@@ -189,6 +247,14 @@ class ServerListContent extends ConsumerWidget {
     }
 
     final pingCache = ref.watch(pingCacheProvider);
+    int? latencyForLeaf(String id) {
+      final leaf = byId[id];
+      final entry = pingCache[id];
+      return leaf != null && entry != null && entry.matchesVariant(leaf)
+          ? entry.latencyMs
+          : null;
+    }
+
     final pingingLeafIds = ref.watch(pingingLeafIdsProvider);
 
     void showTunPingBlockedToast() {
@@ -205,7 +271,7 @@ class ServerListContent extends ConsumerWidget {
         showTunPingBlockedToast();
         return;
       }
-      final leaf = allLeaves.where((l) => l.id == leafId).firstOrNull;
+      final leaf = byId[leafId];
       if (leaf != null) pingLeaf(ref, leaf);
     }
 
@@ -214,7 +280,7 @@ class ServerListContent extends ConsumerWidget {
         showTunPingBlockedToast();
         return;
       }
-      pingAllLeaves(ref, allLeaves);
+      pingAllLeaves(ref, matches ?? allLeaves);
     }
 
     void onPingGroup(List<ServerLeaf> leaves) {
@@ -259,11 +325,23 @@ class ServerListContent extends ConsumerWidget {
             child: Row(
               children: [
                 Expanded(child: Text(S.servers, style: PortText.h4)),
-                if (allLeaves.isNotEmpty)
-                  PortIconButton.ghost(
-                    key: const ValueKey('ping-all-servers'),
-                    icon: const Icon(LucideIcons.activity, size: 16),
-                    onPressed: pingingLeafIds.isEmpty ? onPingAll : null,
+                if ((matches ?? allLeaves).isNotEmpty)
+                  Semantics(
+                    label: searching ? S.pingMatchingServers : S.pingAllServers,
+                    child: PortIconButton.ghost(
+                      key: const ValueKey('ping-all-servers'),
+                      icon: const Icon(LucideIcons.activity, size: 16),
+                      onPressed: pingingLeafIds.isEmpty ? onPingAll : null,
+                    ),
+                  ),
+                if (config.subscriptions.isNotEmpty)
+                  Semantics(
+                    label: S.refreshAllSubscriptions,
+                    child: PortIconButton.ghost(
+                      key: const ValueKey('refresh-all-subscriptions'),
+                      icon: const Icon(LucideIcons.refreshCw, size: 16),
+                      onPressed: progress == null ? _refreshAll : null,
+                    ),
                   ),
                 PortIconButton.ghost(
                   key: const ValueKey('new-folder-button'),
@@ -274,7 +352,9 @@ class ServerListContent extends ConsumerWidget {
                       title: 'Новая папка',
                       placeholder: 'Имя папки',
                     );
-                    if (name == null || name.trim().isEmpty || !context.mounted) {
+                    if (name == null ||
+                        name.trim().isEmpty ||
+                        !context.mounted) {
                       return;
                     }
                     ref
@@ -289,81 +369,174 @@ class ServerListContent extends ConsumerWidget {
               ],
             ),
           ),
+          if (allLeaves.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 10, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: CallbackShortcuts(
+                      bindings: {
+                        if (searching)
+                          const SingleActivator(LogicalKeyboardKey.escape):
+                              _clearSearch,
+                      },
+                      child: PortInput(
+                        key: const ValueKey('server-search'),
+                        controller: _searchController,
+                        placeholder: S.searchServers,
+                        onChanged: _setQuery,
+                        onSubmitted: (_) {
+                          if (matches?.length == 1 &&
+                              matches!.single.activeVariant != null) {
+                            onSelectLeaf(matches.single.id);
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+                  if (searching)
+                    Semantics(
+                      label: S.clearServerSearch,
+                      child: PortIconButton.ghost(
+                        key: const ValueKey('clear-server-search'),
+                        icon: const Icon(LucideIcons.x, size: 16),
+                        onPressed: _clearSearch,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if (progress != null || (matches?.isNotEmpty ?? false))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 10, 8),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  progress == null
+                      ? S.matchingServersCount(matches!.length)
+                      : S.subscriptionRefreshProgress(
+                          progress.completed,
+                          progress.total,
+                        ),
+                  style: PortText.muted,
+                ),
+              ),
+            ),
           Expanded(
-            child: allLeaves.isEmpty
+            child: (matches ?? allLeaves).isEmpty
                 ? Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Text(S.noServersYet, style: PortText.muted),
+                    child: Text(
+                      searching ? S.noMatchingServers : S.noServersYet,
+                      style: PortText.muted,
+                    ),
                   )
-                : ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    children: [
-                      if (config.standaloneNodes.isNotEmpty)
-                        ProxyTreeList(
-                          nodes: config.standaloneNodes,
-                          selectedLeafId: selectedId,
-                          onSelectLeaf: onSelectLeaf,
-                          onSelectVariant: onSelectVariant,
-                          onPingLeaf: onPingLeaf,
-                          onPingGroup: onPingGroup,
-                          onRenameLeaf: onRenameLeaf,
-                          onDuplicateLeaf: controller.duplicateServer,
-                          onDeleteLeaf: controller.deleteServer,
-                          onSetLeafIcon: onSetLeafIcon,
-                          onSetLeafIconFile: onSetLeafIconFile,
-                          onClearLeafIcon: (id) => controller.setServerIcon(
-                            id,
-                            clearIcon: true,
-                            clearIconPath: true,
+                : CustomScrollView(
+                    key: ValueKey(searching),
+                    slivers: [
+                      if ((results?[null] ??
+                              (searching ? const [] : config.standaloneNodes))
+                          .isNotEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          sliver: ProxyTreeList(
+                            asSliver: true,
+                            nodes: searching
+                                ? results![null]!
+                                : config.standaloneNodes,
+                            selectedLeafId: selectedId,
+                            onSelectLeaf: onSelectLeaf,
+                            onSelectVariant: onSelectVariant,
+                            onPingLeaf: onPingLeaf,
+                            onPingGroup: onPingGroup,
+                            onRenameLeaf: onRenameLeaf,
+                            onDuplicateLeaf: controller.duplicateServer,
+                            onDeleteLeaf: controller.deleteServer,
+                            onSetLeafIcon: onSetLeafIcon,
+                            onSetLeafIconFile: onSetLeafIconFile,
+                            onClearLeafIcon: (id) => controller.setServerIcon(
+                              id,
+                              clearIcon: true,
+                              clearIconPath: true,
+                            ),
+                            onRenameGroup: onRenameGroup,
+                            onRemoveGroup: onRemoveGroup,
+                            latencyForLeaf: latencyForLeaf,
+                            pingingLeafIds: pingingLeafIds,
+                            parentGroupId: standaloneParentId,
+                            onReorder: searching ? null : onReorder,
                           ),
-                          onRenameGroup: onRenameGroup,
-                          onRemoveGroup: onRemoveGroup,
-                          latencyForLeaf: (id) => pingCache[id]?.latencyMs,
-                          pingingLeafIds: pingingLeafIds,
-                          parentGroupId: standaloneParentId,
-                          onReorder: onReorder,
                         ),
-                      for (final subscription in config.subscriptions) ...[
-                        _SubscriptionHeader(
-                          title: subscription.name,
-                          onTap: () => onOpenSubscriptionInfo(subscription.id),
-                          onPing: () =>
-                              onPingGroup(flattenLeaves([subscription.root])),
-                          pinging: flattenLeaves([
-                            subscription.root,
-                          ]).any((leaf) => pingingLeafIds.contains(leaf.id)),
-                          subscriptionId: subscription.id,
-                        ),
-                        ProxyTreeList(
-                          nodes: filterHiddenList(switch (subscription.root) {
-                            ServerGroup(:final children) => children,
-                            final leaf => [leaf],
-                          }),
-                          selectedLeafId: selectedId,
-                          onSelectLeaf: onSelectLeaf,
-                          onSelectVariant: onSelectVariant,
-                          onHideLeaf: onHideLeaf,
-                          onPingLeaf: onPingLeaf,
-                          onPingGroup: onPingGroup,
-                          onRenameLeaf: onRenameLeaf,
-                          onDuplicateLeaf: controller.duplicateServer,
-                          onDeleteLeaf: controller.deleteServer,
-                          onSetLeafIcon: onSetLeafIcon,
-                          onSetLeafIconFile: onSetLeafIconFile,
-                          onClearLeafIcon: (id) => controller.setServerIcon(
-                            id,
-                            clearIcon: true,
-                            clearIconPath: true,
+                      for (final subscription in config.subscriptions)
+                        if (!searching ||
+                            results!.containsKey(subscription.id)) ...[
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              child: _SubscriptionHeader(
+                                title: subscription.name,
+                                onTap: () =>
+                                    onOpenSubscriptionInfo(subscription.id),
+                                onPing: () => onPingGroup(
+                                  searching
+                                      ? results![subscription.id]!
+                                      : flattenLeaves([subscription.root]),
+                                ),
+                                pinging:
+                                    pingingLeafIds.isNotEmpty &&
+                                    (searching
+                                            ? results![subscription.id]!
+                                            : flattenLeaves([
+                                                subscription.root,
+                                              ]))
+                                        .any(
+                                          (leaf) =>
+                                              pingingLeafIds.contains(leaf.id),
+                                        ),
+                                subscriptionId: subscription.id,
+                              ),
+                            ),
                           ),
-                          onRenameGroup: onRenameGroup,
-                          onRemoveGroup: onRemoveGroup,
-                          latencyForLeaf: (id) => pingCache[id]?.latencyMs,
-                          pingingLeafIds: pingingLeafIds,
-                          parentGroupId: subscription.root.id,
-                          onSelectAuto: onSelectAuto,
-                          onReorder: onReorder,
-                        ),
-                      ],
+                          SliverPadding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            sliver: ProxyTreeList(
+                              asSliver: true,
+                              nodes: searching
+                                  ? results![subscription.id]!
+                                  : filterHiddenList(switch (subscription
+                                        .root) {
+                                      ServerGroup(:final children) => children,
+                                      final leaf => [leaf],
+                                    }),
+                              selectedLeafId: selectedId,
+                              onSelectLeaf: onSelectLeaf,
+                              onSelectVariant: onSelectVariant,
+                              onHideLeaf: onHideLeaf,
+                              onPingLeaf: onPingLeaf,
+                              onPingGroup: onPingGroup,
+                              onRenameLeaf: onRenameLeaf,
+                              onDuplicateLeaf: controller.duplicateServer,
+                              onDeleteLeaf: controller.deleteServer,
+                              onSetLeafIcon: onSetLeafIcon,
+                              onSetLeafIconFile: onSetLeafIconFile,
+                              onClearLeafIcon: (id) => controller.setServerIcon(
+                                id,
+                                clearIcon: true,
+                                clearIconPath: true,
+                              ),
+                              onRenameGroup: onRenameGroup,
+                              onRemoveGroup: onRemoveGroup,
+                              latencyForLeaf: latencyForLeaf,
+                              pingingLeafIds: pingingLeafIds,
+                              parentGroupId: subscription.root.id,
+                              onSelectAuto: onSelectAuto,
+                              onReorder: searching ? null : onReorder,
+                            ),
+                          ),
+                        ],
                     ],
                   ),
           ),

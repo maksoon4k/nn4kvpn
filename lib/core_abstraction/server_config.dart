@@ -27,6 +27,7 @@ sealed class ServerConfig {
       'vmess' => VmessConfig.fromJson(json),
       'trojan' => TrojanConfig.fromJson(json),
       'shadowsocks' => ShadowsocksConfig.fromJson(json),
+      'socks' || 'http' => ForwardProxyConfig.fromJson(json),
       _ => throw FormatException('Unknown ServerConfig.protocol: $protocol'),
     };
   }
@@ -155,7 +156,8 @@ class VlessConfig extends ServerConfig {
     if (alpn != null) 'alpn': alpn,
     if (pinnedPeerCertSha256 != null)
       'pinnedPeerCertSha256': pinnedPeerCertSha256,
-    if (verifyPeerCertByName != null) 'verifyPeerCertByName': verifyPeerCertByName,
+    if (verifyPeerCertByName != null)
+      'verifyPeerCertByName': verifyPeerCertByName,
     if (xhttpPath != null) 'xhttpPath': xhttpPath,
     if (xhttpHost != null) 'xhttpHost': xhttpHost,
     if (xhttpMode != null) 'xhttpMode': xhttpMode,
@@ -219,7 +221,8 @@ class Hysteria2Config extends ServerConfig {
     if (insecure) 'insecure': insecure,
     if (pinnedPeerCertSha256 != null)
       'pinnedPeerCertSha256': pinnedPeerCertSha256,
-    if (verifyPeerCertByName != null) 'verifyPeerCertByName': verifyPeerCertByName,
+    if (verifyPeerCertByName != null)
+      'verifyPeerCertByName': verifyPeerCertByName,
     if (obfsPassword != null) 'obfsPassword': obfsPassword,
   };
 }
@@ -457,5 +460,50 @@ class ShadowsocksConfig extends ServerConfig {
     'method': method,
     'password': password,
     if (email != null) 'email': email,
+  };
+}
+
+/// An upstream SOCKS5 or HTTP CONNECT proxy configured in Xray.
+class ForwardProxyConfig extends ServerConfig {
+  @override
+  final String address;
+  @override
+  final int port;
+  final bool socks;
+  final String? username;
+  final String? password;
+  final bool tls;
+  final String? serverName;
+
+  const ForwardProxyConfig({
+    required this.address,
+    required this.port,
+    required this.socks,
+    this.username,
+    this.password,
+    this.tls = false,
+    this.serverName,
+  });
+
+  factory ForwardProxyConfig.fromJson(Map<String, dynamic> json) =>
+      ForwardProxyConfig(
+        address: json['address'] as String,
+        port: json['port'] as int,
+        socks: json['protocol'] == 'socks',
+        username: json['username'] as String?,
+        password: json['password'] as String?,
+        tls: json['tls'] as bool? ?? false,
+        serverName: json['serverName'] as String?,
+      );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'protocol': socks ? 'socks' : 'http',
+    'address': address,
+    'port': port,
+    'username': ?username,
+    'password': ?password,
+    if (tls) 'tls': true,
+    'serverName': ?serverName,
   };
 }

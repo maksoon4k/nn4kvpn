@@ -29,7 +29,7 @@ List<ProxyNode> groupLeavesByName(List<ServerLeaf> leaves) {
   final entries = leaves
       .map((leaf) => _Entry(leaf: leaf, segments: _tokenize(leaf.name)))
       .toList();
-  return _group(entries, null);
+  return _group(entries, null, 0);
 }
 
 List<String> _tokenize(String name) => name
@@ -38,41 +38,45 @@ List<String> _tokenize(String name) => name
     .where((s) => s.isNotEmpty)
     .toList();
 
-List<ProxyNode> _group(List<_Entry> entries, String? parentGroupName) {
-  if (entries.length <= 1) {
-    return entries.map((e) => _toLeaf(e, parentGroupName)).toList();
+List<ProxyNode> _group(
+  List<_Entry> entries,
+  String? parentGroupName,
+  int offset,
+) {
+  if (entries.length <= 1 || offset >= 128) {
+    return entries.map((e) => _toLeaf(e, parentGroupName, offset)).toList();
   }
 
   // Схлопываем часть пути, которую делят вообще все элементы набора — тут
   // ещё нет развилки, тратить на каждый такой сегмент отдельный уровень
   // группы не нужно.
-  var current = entries;
-  final compressed = <String>[];
-  while (current.every((e) => e.segments.isNotEmpty)) {
-    final key = current.first.segments.first;
-    if (!current.every((e) => e.segments.first == key)) break;
-    compressed.add(key);
-    current = current
-        .map((e) => _Entry(leaf: e.leaf, segments: e.segments.skip(1).toList()))
-        .toList();
+  var sharedEnd = offset;
+  while (entries.every((entry) => entry.segments.length > sharedEnd)) {
+    final key = entries.first.segments[sharedEnd];
+    if (!entries.every((entry) => entry.segments[sharedEnd] == key)) break;
+    sharedEnd++;
   }
 
-  if (compressed.isNotEmpty) {
-    final name = compressed.last;
+  if (sharedEnd > offset) {
+    final name = entries.first.segments[sharedEnd - 1];
     return [
-      ServerGroup(id: _uuid.v4(), name: name, children: _group(current, name)),
+      ServerGroup(
+        id: _uuid.v4(),
+        name: name,
+        children: _group(entries, name, sharedEnd),
+      ),
     ];
   }
 
   final byFirst = <String, List<_Entry>>{};
   final order = <String>[];
   final terminal = <_Entry>[];
-  for (final entry in current) {
-    if (entry.segments.isEmpty) {
+  for (final entry in entries) {
+    if (entry.segments.length <= offset) {
       terminal.add(entry);
       continue;
     }
-    final key = entry.segments.first;
+    final key = entry.segments[offset];
     if (!byFirst.containsKey(key)) order.add(key);
     byFirst.putIfAbsent(key, () => []).add(entry);
   }
@@ -82,35 +86,28 @@ List<ProxyNode> _group(List<_Entry> entries, String? parentGroupName) {
   // серверы.
   final hasRealBranch = order.any((key) => byFirst[key]!.length > 1);
   if (!hasRealBranch) {
-    return current.map((e) => _toLeaf(e, parentGroupName)).toList();
+    return entries.map((e) => _toLeaf(e, parentGroupName, offset)).toList();
   }
 
   return [
-    for (final entry in terminal) _toLeaf(entry, parentGroupName),
+    for (final entry in terminal) _toLeaf(entry, parentGroupName, offset),
     for (final key in order)
       if (byFirst[key]!.length > 1)
         ServerGroup(
           id: _uuid.v4(),
           name: key,
-          children: _group(
-            byFirst[key]!
-                .map(
-                  (e) => _Entry(leaf: e.leaf, segments: e.segments.skip(1).toList()),
-                )
-                .toList(),
-            key,
-          ),
+          children: _group(byFirst[key]!, key, offset + 1),
         )
       else
-        _toLeaf(byFirst[key]!.single, parentGroupName),
+        _toLeaf(byFirst[key]!.single, parentGroupName, offset),
   ];
 }
 
 /// Если от имени остался голый номер ("1"), дублируем в него имя
 /// ближайшей группы ("Germany 1") — само по себе число как имя сервера
 /// нечитаемо.
-ServerLeaf _toLeaf(_Entry entry, String? parentGroupName) {
-  final segments = entry.segments;
+ServerLeaf _toLeaf(_Entry entry, String? parentGroupName, int offset) {
+  final segments = entry.segments.skip(offset);
   final String name;
   if (segments.isEmpty) {
     name = entry.leaf.name;

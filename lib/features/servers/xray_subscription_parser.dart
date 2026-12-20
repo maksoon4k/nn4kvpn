@@ -4,65 +4,157 @@ import '../../core_abstraction/proxy_node.dart';
 import '../../core_abstraction/server_config.dart';
 import 'import_result.dart';
 
-/// Разбирает xray-core JSON-подписку в [SubscriptionImportResult]. Панели
-/// отдают либо один конфиг-объект, либо массив таких объектов (по одному на
-/// сервер, с полем `remarks` как именем) — оба варианта поддерживаются.
-/// Протоколы, отличные от VLESS (`hysteria`, ...), попадают в `skipped`.
-SubscriptionImportResult parseXraySubscription(String rawJson) {
-  final decoded = jsonDecode(rawJson);
-  final configs = decoded is List ? decoded : [decoded];
+const _proxyProtocols = {
+  'vless',
+  'hysteria',
+  'hysteria2',
+  'vmess',
+  'trojan',
+  'shadowsocks',
+  'socks',
+  'http',
+};
 
+/// Supports individual Xray profiles and arrays of profiles. Each supported
+/// outbound/endpoint is imported independently so a bad entry cannot discard
+/// the other profiles in a subscription.
+SubscriptionImportResult parseXraySubscription(String rawJson) =>
+    parseXraySubscriptionData(jsonDecode(rawJson));
+
+SubscriptionImportResult parseXraySubscriptionData(Object? decoded) {
+  final profiles = decoded is List ? decoded : [decoded];
   final servers = <ImportedServer>[];
   final skipped = <ImportSkipped>[];
 
-  for (final entry in configs) {
-    final map = entry as Map<String, dynamic>;
-    final name = map['remarks'] as String? ?? map['ps'] as String? ?? 'Server';
-    final outbounds = ((map['outbounds'] as List?) ?? const [])
-        .cast<Map<String, dynamic>>();
-
-    final proxyOutbound = outbounds
-        .where((o) => o['protocol'] != 'freedom' && o['protocol'] != 'blackhole')
-        .firstOrNull;
-
-    if (proxyOutbound == null) {
+  for (final profile in profiles) {
+    if (profile is! Map<String, dynamic>) {
       skipped.add(
-        ImportSkipped(label: name, reason: 'Не найден outbound с прокси'),
+        const ImportSkipped(label: 'Xray', reason: 'Неверный профиль'),
       );
       continue;
     }
-
-    final protocol = proxyOutbound['protocol'] as String?;
-    if (!const {'vless', 'hysteria', 'vmess', 'trojan', 'shadowsocks'}
-        .contains(protocol)) {
+    final name = (profile['remarks'] ?? profile['ps'])?.toString() ?? 'Server';
+    final outbounds = profile['outbounds'];
+    final proxies = outbounds is List
+        ? outbounds
+              .whereType<Map<String, dynamic>>()
+              .where(
+                (outbound) => _proxyProtocols.contains(outbound['protocol']),
+              )
+              .toList()
+        : const <Map<String, dynamic>>[];
+    if (proxies.isEmpty) {
       skipped.add(
-        ImportSkipped(
-          label: name,
-          reason: 'Протокол $protocol пока не поддерживается',
-        ),
+        ImportSkipped(label: name, reason: 'Не найден поддерживаемый outbound'),
       );
       continue;
     }
-
-    try {
-      final config = switch (protocol) {
-        'vless' => _parseVlessOutbound(proxyOutbound),
-        'hysteria' => _parseHysteriaOutbound(proxyOutbound),
-        'vmess' => _parseVmessOutbound(proxyOutbound),
-        'trojan' => _parseTrojanOutbound(proxyOutbound),
-        'shadowsocks' => _parseShadowsocksOutbound(proxyOutbound),
-        _ => throw FormatException('Неподдерживаемый протокол: $protocol'),
-      };
-      final routingRules = _parseRoutingRules(map['routing']);
-      servers.add(
-        ImportedServer(name: name, config: config, routingRules: routingRules),
-      );
-    } on FormatException catch (e) {
-      skipped.add(ImportSkipped(label: name, reason: e.message));
+    final localTags = {'direct': 'direct', 'block': 'block'};
+    if (outbounds is List) {
+      for (final outbound in outbounds.whereType<Map<String, dynamic>>()) {
+        final tag = outbound['tag'];
+        if (tag is! String) continue;
+        if (outbound['protocol'] == 'freedom') localTags[tag] = 'direct';
+        if (outbound['protocol'] == 'blackhole') localTags[tag] = 'block';
+      }
+    }
+    for (final (index, outbound) in proxies.indexed) {
+      final protocol = outbound['protocol'];
+      final tag = outbound['tag'];
+      final label = proxies.length == 1
+          ? name
+          : '$name · ${tag ?? protocol} ${index + 1}';
+      final stream = outbound['streamSettings'];
+      final socket = stream is Map ? stream['sockopt'] : null;
+      if (outbound['proxySettings'] is Map ||
+          (socket is Map && socket['dialerProxy'] != null)) {
+        skipped.add(
+          ImportSkipped(
+            label: label,
+            reason: 'Цепочки прокси пока не поддерживаются',
+          ),
+        );
+        continue;
+      }
+      final routingRules = _parseRoutingRules(profile['routing'], {
+        ...localTags,
+        if (proxies.length == 1) 'proxy': 'proxy',
+        if (tag is String) tag: 'proxy',
+      });
+      for (final (endpointIndex, candidate) in _expandEndpoints(
+        outbound,
+      ).indexed) {
+        final endpointLabel = endpointIndex == 0
+            ? label
+            : '$label · ${endpointIndex + 1}';
+        try {
+          final config = switch (protocol) {
+            'vless' => _parseVlessOutbound(candidate),
+            'hysteria' || 'hysteria2' => _parseHysteriaOutbound(candidate),
+            'vmess' => _parseVmessOutbound(candidate),
+            'trojan' => _parseTrojanOutbound(candidate),
+            'socks' || 'http' => _parseForwardProxyOutbound(candidate),
+            _ => _parseShadowsocksOutbound(candidate),
+          };
+          final port = config.port;
+          if (config.address.trim().isEmpty || port < 1 || port > 65535) {
+            throw const FormatException('Неверный адрес или порт');
+          }
+          servers.add(
+            ImportedServer(
+              name: endpointLabel,
+              config: config,
+              routingRules: routingRules,
+            ),
+          );
+        } on FormatException catch (error) {
+          skipped.add(
+            ImportSkipped(label: endpointLabel, reason: error.message),
+          );
+        } on TypeError {
+          skipped.add(
+            ImportSkipped(
+              label: endpointLabel,
+              reason: 'Неверные параметры $protocol',
+            ),
+          );
+        } on StateError {
+          skipped.add(
+            ImportSkipped(
+              label: endpointLabel,
+              reason: 'Пустые параметры $protocol',
+            ),
+          );
+        }
+      }
     }
   }
-
   return SubscriptionImportResult(servers: servers, skipped: skipped);
+}
+
+Iterable<Map<String, dynamic>> _expandEndpoints(
+  Map<String, dynamic> outbound,
+) sync* {
+  final key = switch (outbound['protocol']) {
+    'vless' || 'vmess' => 'vnext',
+    'trojan' || 'shadowsocks' || 'socks' || 'http' => 'servers',
+    _ => null,
+  };
+  final settings = outbound['settings'];
+  final endpoints = settings is Map<String, dynamic> ? settings[key] : null;
+  if (endpoints is! List || endpoints.isEmpty) {
+    yield outbound;
+    return;
+  }
+  for (final endpoint in endpoints) {
+    yield {
+      ...outbound,
+      'settings': {
+        ...settings as Map<String, dynamic>,
+        key!: [endpoint],
+      },
+    };
+  }
 }
 
 VlessConfig _parseVlessOutbound(Map<String, dynamic> outbound) {
@@ -128,12 +220,17 @@ VlessConfig _parseVlessOutbound(Map<String, dynamic> outbound) {
     xhttpMode: xhttpSettings?['mode'] as String?,
     xhttpExtra: xhttpExtra?.isEmpty == false ? xhttpExtra : null,
     grpcServiceName:
-        (streamSettings['grpcSettings'] as Map<String, dynamic>?)?['serviceName']
+        (streamSettings['grpcSettings']
+                as Map<String, dynamic>?)?['serviceName']
             as String?,
     wsPath:
-        (streamSettings['wsSettings'] as Map<String, dynamic>?)?['path'] as String?,
-    wsHost:
-        (streamSettings['wsSettings'] as Map<String, dynamic>?)?['Host'] as String?,
+        (streamSettings['wsSettings'] as Map<String, dynamic>?)?['path']
+            as String?,
+    wsHost: _wsHost(streamSettings['wsSettings']),
+    wsHeaders: _wsHeaders(streamSettings['wsSettings']),
+    grpcAuthority:
+        (streamSettings['grpcSettings'] as Map<String, dynamic>?)?['authority']
+            as String?,
     pinnedPeerCertSha256: tlsSettings?['pinnedPeerCertSha256'] as String?,
     verifyPeerCertByName: tlsSettings?['verifyPeerCertByName'] as String?,
     alpn: switch (tlsSettings?['alpn']) {
@@ -166,10 +263,16 @@ Hysteria2Config _parseHysteriaOutbound(Map<String, dynamic> outbound) {
   final hysteriaSettings =
       streamSettings['hysteriaSettings'] as Map<String, dynamic>? ?? const {};
 
+  final version = hysteriaSettings['version'] ?? settings['version'];
+  if (version != null && version.toString() != '2') {
+    throw const FormatException('Поддерживается Hysteria 2');
+  }
   return Hysteria2Config(
     address: settings['address'] as String,
     port: settings['port'] as int,
-    auth: hysteriaSettings['auth'] as String,
+    auth:
+        (hysteriaSettings['auth'] ?? settings['auth'] ?? settings['password'])
+            as String,
     sni: tlsSettings?['serverName'] as String?,
     insecure: tlsSettings?['allowInsecure'] as bool? ?? false,
     pinnedPeerCertSha256: tlsSettings?['pinnedPeerCertSha256'] as String?,
@@ -201,26 +304,37 @@ String? _parseSalamanderPassword(Map<String, dynamic> streamSettings) {
 /// `{"type": "field", "ip": [...], "outboundTag": ...}`) в [RoutingRule].
 /// Значения (в т.ч. `geosite:`/`geoip:`-префиксы) сохраняются как есть, без
 /// интерпретации — см. ROADMAP.md, трек 3.
-List<RoutingRule> _parseRoutingRules(dynamic routing) {
+List<RoutingRule> _parseRoutingRules(
+  Object? routing,
+  Map<String, String> tags,
+) {
   if (routing is! Map<String, dynamic>) return const [];
-  final rulesJson = routing['rules'] as List? ?? const [];
+  final rulesJson = routing['rules'];
+  if (rulesJson is! List) return const [];
 
   final rules = <RoutingRule>[];
-  for (final entry in rulesJson) {
-    final rule = entry as Map<String, dynamic>;
-    final outboundTag = rule['outboundTag'] as String?;
+  for (final rule in rulesJson.whereType<Map<String, dynamic>>()) {
+    final outboundTag = tags[rule['outboundTag']];
     if (outboundTag == null) continue;
 
-    final domain = rule['domain'] as List?;
-    if (domain != null && domain.isNotEmpty) {
+    final domain = rule['domain'];
+    if (domain is List && domain.isNotEmpty) {
       rules.add(
-        DomainRule(values: domain.cast<String>(), outboundTag: outboundTag),
+        DomainRule(
+          values: domain.whereType<String>().toList(),
+          outboundTag: outboundTag,
+        ),
       );
     }
 
-    final ip = rule['ip'] as List?;
-    if (ip != null && ip.isNotEmpty) {
-      rules.add(IpRule(values: ip.cast<String>(), outboundTag: outboundTag));
+    final ip = rule['ip'];
+    if (ip is List && ip.isNotEmpty) {
+      rules.add(
+        IpRule(
+          values: ip.whereType<String>().toList(),
+          outboundTag: outboundTag,
+        ),
+      );
     }
   }
   return rules;
@@ -234,8 +348,10 @@ VmessConfig _parseVmessOutbound(Map<String, dynamic> outbound) {
   }
   final vnext = vnextList.first as Map<String, dynamic>;
   final user = (vnext['users'] as List).first as Map<String, dynamic>;
-  final stream = outbound['streamSettings'] as Map<String, dynamic>? ?? const {};
-  final netParam = switch ((stream['method'] ?? stream['network'])?.toString()) {
+  final stream =
+      outbound['streamSettings'] as Map<String, dynamic>? ?? const {};
+  final netParam = switch ((stream['method'] ?? stream['network'])
+      ?.toString()) {
     'ws' || 'websocket' => TransportNetwork.ws,
     'grpc' => TransportNetwork.grpc,
     'h2' => TransportNetwork.h2,
@@ -253,7 +369,7 @@ VmessConfig _parseVmessOutbound(Map<String, dynamic> outbound) {
     tls: stream['security'] == 'tls',
     network: netParam,
     wsPath: wsSettings?['path'] as String?,
-    wsHost: wsSettings?['Host'] as String?,
+    wsHost: _wsHost(wsSettings),
     wsHeaders: wsSettings?['headers'] as Map<String, dynamic>?,
     grpcServiceName: grpcSettings?['serviceName'] as String?,
     sni: tlsSettings?['serverName'] as String?,
@@ -274,8 +390,10 @@ TrojanConfig _parseTrojanOutbound(Map<String, dynamic> outbound) {
     throw const FormatException('Нет сервера Trojan');
   }
   final server = servers.first as Map<String, dynamic>;
-  final stream = outbound['streamSettings'] as Map<String, dynamic>? ?? const {};
-  final netParam = switch ((stream['method'] ?? stream['network'])?.toString()) {
+  final stream =
+      outbound['streamSettings'] as Map<String, dynamic>? ?? const {};
+  final netParam = switch ((stream['method'] ?? stream['network'])
+      ?.toString()) {
     'ws' || 'websocket' => TransportNetwork.ws,
     'grpc' => TransportNetwork.grpc,
     'h2' => TransportNetwork.h2,
@@ -292,7 +410,7 @@ TrojanConfig _parseTrojanOutbound(Map<String, dynamic> outbound) {
     tls: stream['security'] != 'none',
     network: netParam,
     wsPath: wsSettings?['path'] as String?,
-    wsHost: wsSettings?['Host'] as String?,
+    wsHost: _wsHost(wsSettings),
     wsHeaders: wsSettings?['headers'] as Map<String, dynamic>?,
     grpcServiceName: grpcSettings?['serviceName'] as String?,
     sni: tlsSettings?['serverName'] as String?,
@@ -322,6 +440,50 @@ ShadowsocksConfig _parseShadowsocksOutbound(Map<String, dynamic> outbound) {
   );
 }
 
-extension<T> on Iterable<T> {
-  T? get firstOrNull => isEmpty ? null : first;
+ForwardProxyConfig _parseForwardProxyOutbound(Map<String, dynamic> outbound) {
+  final settings = outbound['settings'] as Map<String, dynamic>;
+  final server = (settings['servers'] as List).first as Map<String, dynamic>;
+  final users = server['users'] as List?;
+  final user = users == null || users.isEmpty
+      ? null
+      : users.first as Map<String, dynamic>;
+  final stream =
+      outbound['streamSettings'] as Map<String, dynamic>? ?? const {};
+  final security = stream['security'];
+  final network = stream['network'] ?? stream['method'];
+  if (!const {null, 'none', 'tls'}.contains(security) ||
+      !const {null, 'tcp', 'raw'}.contains(network)) {
+    throw const FormatException('Неподдерживаемый транспорт прокси');
+  }
+  final tls = stream['tlsSettings'] as Map<String, dynamic>?;
+  if (tls != null && tls.keys.any((key) => key != 'serverName')) {
+    throw const FormatException('Неподдерживаемые параметры TLS прокси');
+  }
+  return ForwardProxyConfig(
+    address: server['address'] as String,
+    port: server['port'] as int,
+    socks: outbound['protocol'] == 'socks',
+    username: user?['user'] as String?,
+    password: user?['pass'] as String?,
+    tls: security == 'tls',
+    serverName: tls?['serverName'] as String?,
+  );
 }
+
+String? _wsHost(Object? settings) {
+  if (settings is! Map<String, dynamic>) return null;
+  final host = settings['host'] ?? settings['Host'];
+  if (host is String && host.isNotEmpty) return host;
+  final headers = _wsHeaders(settings);
+  for (final entry in headers?.entries ?? const <MapEntry<String, dynamic>>[]) {
+    if (entry.key.toLowerCase() == 'host' && entry.value is String) {
+      return entry.value as String;
+    }
+  }
+  return null;
+}
+
+Map<String, dynamic>? _wsHeaders(Object? settings) =>
+    settings is Map<String, dynamic>
+    ? settings['headers'] as Map<String, dynamic>?
+    : null;

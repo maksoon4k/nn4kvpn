@@ -33,15 +33,22 @@ sealed class MjPayload {
     }
     return switch (json['type']) {
       'subscriptions' => MjSubscriptionsPayload(
-          content
-              .map((s) => Subscription.fromJson(s as Map<String, dynamic>))
-              .toList(),
-        ),
+        content.map((s) {
+          final subscription = Subscription.fromJson(s as Map<String, dynamic>);
+          return subscription.copyWith(
+            root: _discardLocalPaths(subscription.root),
+          );
+        }).toList(),
+      ),
       'nodes' => MjNodesPayload(
-          content
-              .map((n) => ProxyNode.fromJson(n as Map<String, dynamic>))
-              .toList(),
-        ),
+        content
+            .map(
+              (n) => _discardLocalPaths(
+                ProxyNode.fromJson(n as Map<String, dynamic>),
+              ),
+            )
+            .toList(),
+      ),
       final type => throw FormatException('Unknown Magic JSON type: $type'),
     };
   }
@@ -65,3 +72,13 @@ class MjNodesPayload extends MjPayload {
   final List<ProxyNode> nodes;
   const MjNodesPayload(this.nodes);
 }
+
+// Subscription metadata cannot grant access to files on the device.
+ProxyNode _discardLocalPaths(ProxyNode node) => switch (node) {
+  ServerLeaf leaf => leaf.copyWith(clearIconPath: true),
+  ServerGroup group => group.copyWith(
+    clearIconPath: true,
+    children: group.children.map(_discardLocalPaths).toList(),
+  ),
+  AutoSelectMarker marker => marker,
+};

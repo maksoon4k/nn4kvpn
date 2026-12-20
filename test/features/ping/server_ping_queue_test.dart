@@ -59,7 +59,7 @@ void main() {
         canPing: () => true,
         onStart: busy.add,
         onFinish: busy.remove,
-        onResult: (id, ms) => results[id] = ms,
+        onResult: (id, ms, _) => results[id] = ms,
       );
       final firstStarted = service.started.stream.first;
       final first = queue.ping(fixture('a'));
@@ -95,7 +95,7 @@ void main() {
         canPing: () => allowed,
         onStart: busy.add,
         onFinish: busy.remove,
-        onResult: (_, _) => results++,
+        onResult: (_, _, _) => results++,
       );
       final started = service.started.stream.first;
       final first = queue.ping(fixture('a'));
@@ -123,7 +123,7 @@ void main() {
       canPing: () => true,
       onStart: busy.add,
       onFinish: busy.remove,
-      onResult: (_, _) {},
+      onResult: (_, _, _) {},
     );
     final started = service.started.stream.first;
     final first = queue.ping(fixture('a'));
@@ -152,7 +152,7 @@ void main() {
         canPing: () => true,
         onStart: busy.add,
         onFinish: busy.remove,
-        onResult: (id, ms) => results[id] = ms,
+        onResult: (id, ms, _) => results[id] = ms,
       );
       final started = service.started.stream.first;
       final first = queue.ping(fixture('a'));
@@ -187,7 +187,7 @@ void main() {
         canPing: () => true,
         onStart: (_) {},
         onFinish: (_) => finished++,
-        onResult: (_, _) => results++,
+        onResult: (_, _, _) => results++,
       );
       final started = service.started.stream.first;
       final first = queue.ping(fixture('a'));
@@ -219,7 +219,7 @@ void main() {
         canPing: () => true,
         onStart: busy.add,
         onFinish: busy.remove,
-        onResult: (_, _) {},
+        onResult: (_, _, _) {},
       );
       await queue.ping(
         const ServerLeaf(id: 'empty', name: 'Empty', variants: []),
@@ -262,7 +262,7 @@ void main() {
         canPing: () => true,
         onStart: busy.add,
         onFinish: busy.remove,
-        onResult: (_, _) {
+        onResult: (_, _, _) {
           cached++;
           if (cached == 1) throw StateError('Fixture cache write failure');
         },

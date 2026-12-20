@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
-import 'package:flutter/material.dart' show ScaffoldMessenger, SnackBar, Icons, CircularProgressIndicator;
+import 'package:flutter/material.dart' show Icons, CircularProgressIndicator;
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core_abstraction/app_settings.dart';
 import '../../core_abstraction/app_settings_provider.dart';
+import '../../core_abstraction/atomic_json_file.dart';
 import '../../widgets/port_ui/port_ui.dart';
 
 /// Предустановленные пресеты акцентных цветов.
@@ -152,7 +153,8 @@ class AccentPreset {
     required this.accentForegroundLight,
   });
 
-  Color accentFor(Brightness b) => b == Brightness.dark ? accentDark : accentLight;
+  Color accentFor(Brightness b) =>
+      b == Brightness.dark ? accentDark : accentLight;
   Color accentForegroundFor(Brightness b) =>
       b == Brightness.dark ? accentForegroundDark : accentForegroundLight;
 }
@@ -163,21 +165,17 @@ class CustomThemeTokens {
   final String name;
   final Map<String, String> tokens; // hex colors
 
-  const CustomThemeTokens({
-    required this.name,
-    required this.tokens,
-  });
+  const CustomThemeTokens({required this.name, required this.tokens});
 
-  Map<String, dynamic> toJson() => {
-    'name': name,
-    'tokens': tokens,
-  };
+  Map<String, dynamic> toJson() => {'name': name, 'tokens': tokens};
 
   factory CustomThemeTokens.fromJson(Map<String, dynamic> json) =>
       CustomThemeTokens(
         name: json['name'] as String? ?? 'Custom',
-        tokens: (json['tokens'] as Map<String, dynamic>?)
-                ?.map((k, v) => MapEntry(k, v as String)) ??
+        tokens:
+            (json['tokens'] as Map<String, dynamic>?)?.map(
+              (k, v) => MapEntry(k, v as String),
+            ) ??
             {},
       );
 }
@@ -186,35 +184,90 @@ class CustomThemeTokens {
 class ThemeTokensStorage {
   static const _dirName = 'custom-themes';
 
+  static final _unsafeName = RegExp(r'[\x00-\x1f<>:"/\\|?*]');
+  static final _deviceName = RegExp(
+    r'^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])$',
+    caseSensitive: false,
+  );
+  static const _maxThemeBytes = 64 * 1024;
+
+  static String _fileName(String name) {
+    if (name.isEmpty ||
+        utf8.encode(name).length > 240 ||
+        name.startsWith('.') ||
+        name.trim() != name ||
+        name.endsWith('.') ||
+        _unsafeName.hasMatch(name) ||
+        _deviceName.hasMatch(name.split('.').first.trimRight())) {
+      throw const FormatException('Недопустимое имя темы');
+    }
+    return '$name.json';
+  }
+
   static Future<Directory> _getDir() async {
     final support = await getApplicationSupportDirectory();
     final dir = Directory('${support.path}/$_dirName');
-    if (!await dir.exists()) await dir.create(recursive: true);
+    final type = await FileSystemEntity.type(dir.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) {
+      await dir.create(recursive: true);
+    } else if (type != FileSystemEntityType.directory) {
+      throw const FileSystemException('Invalid theme directory');
+    }
     return dir;
   }
 
-  static Future<void> saveTheme(CustomThemeTokens theme) async {
+  static Future<File> _themeFile(String name) async {
+    final fileName = _fileName(name);
     final dir = await _getDir();
-    final file = File('${dir.path}/${theme.name}.json');
-    await file.writeAsString(const JsonEncoder.withIndent('  ').convert(theme.toJson()));
+    final file = File('${dir.path}/$fileName');
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type != FileSystemEntityType.file &&
+        type != FileSystemEntityType.notFound) {
+      throw const FileSystemException('Invalid theme file');
+    }
+    return file;
+  }
+
+  static Future<void> saveTheme(CustomThemeTokens theme) async {
+    final file = await _themeFile(theme.name);
+    final json = const JsonEncoder.withIndent('  ').convert(theme.toJson());
+    if (utf8.encode(json).length > _maxThemeBytes) {
+      throw const FormatException('Размер темы превышает ограничение');
+    }
+    writeJsonFileAtomically(file, json);
   }
 
   static Future<void> deleteTheme(String name) async {
-    final dir = await _getDir();
-    final file = File('${dir.path}/$name.json');
+    final file = await _themeFile(name);
     if (await file.exists()) await file.delete();
   }
 
   static Future<List<CustomThemeTokens>> loadAll() async {
     final dir = await _getDir();
-    final files = dir.listSync().whereType<File>().where((f) => f.path.endsWith('.json'));
     final themes = <CustomThemeTokens>[];
-    for (final file in files) {
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! File || !entity.path.endsWith('.json')) continue;
       try {
-        final content = await file.readAsString();
-        final json = jsonDecode(content) as Map<String, dynamic>;
-        themes.add(CustomThemeTokens.fromJson(json));
-      } catch (_) {}
+        final file = await entity.open();
+        try {
+          final bytes = await file.read(_maxThemeBytes + 1);
+          if (bytes.length > _maxThemeBytes) continue;
+          final json = jsonDecode(utf8.decode(bytes));
+          final theme = CustomThemeTokens.fromJson(
+            json as Map<String, dynamic>,
+          );
+          final fileName = entity.uri.pathSegments.last;
+          if (_fileName(theme.name) == fileName) themes.add(theme);
+        } finally {
+          await file.close();
+        }
+      } on FormatException {
+        continue;
+      } on FileSystemException {
+        continue;
+      } on TypeError {
+        continue;
+      }
     }
     return themes;
   }
@@ -224,7 +277,9 @@ class ThemeTokensStorage {
 /// Читается в `main.dart` (`_FluxAppState.build`) и в `PortColors.accent`.
 final accentColorProvider = Provider<AccentPreset>((ref) {
   final settings = ref.watch(appSettingsProvider);
-  final preset = accentThemePresets[settings.accentPreset] ?? accentThemePresets['graphite']!;
+  final preset =
+      accentThemePresets[settings.accentPreset] ??
+      accentThemePresets['graphite']!;
   if (settings.customAccentColor.isNotEmpty) {
     return CustomAccentPreset.fromHex(settings.customAccentColor);
   }
@@ -233,19 +288,15 @@ final accentColorProvider = Provider<AccentPreset>((ref) {
 
 /// Провайдер для загрузки токенов кастомной темы.
 /// Возвращает Map токенов или null, если кастомная тема не выбрана.
-final customThemeTokensProvider = FutureProvider<Map<String, String>?>((ref) async {
-  final settings = ref.watch(appSettingsProvider);
-  if (settings.customThemePath == null || settings.customThemePath!.isEmpty) {
-    return null;
-  }
-  
-  final themeName = settings.customThemePath!;
-  final themes = await ThemeTokensStorage.loadAll();
-  final theme = themes.firstWhere(
-    (t) => t.name == themeName,
-    orElse: () => throw Exception('Theme not found: $themeName'),
+final customThemeTokensProvider = FutureProvider<Map<String, String>?>((
+  ref,
+) async {
+  final name = ref.watch(
+    appSettingsProvider.select((settings) => settings.customThemePath),
   );
-  return theme.tokens;
+  if (name == null || name.isEmpty) return null;
+  final themes = await ThemeTokensStorage.loadAll();
+  return themes.where((theme) => theme.name == name).firstOrNull?.tokens;
 });
 
 /// Временный пресет для кастомного hex-цвета.
@@ -262,8 +313,12 @@ class CustomAccentPreset extends AccentPreset {
   factory CustomAccentPreset.fromHex(String hex) {
     final c = _parseHex(hex);
     final luminance = _luminance(c);
-    final fgDark = luminance > 0.5 ? const Color(0xFF171717) : const Color(0xFFFAFAFA);
-    final fgLight = luminance > 0.5 ? const Color(0xFF171717) : const Color(0xFFFAFAFA);
+    final fgDark = luminance > 0.5
+        ? const Color(0xFF171717)
+        : const Color(0xFFFAFAFA);
+    final fgLight = luminance > 0.5
+        ? const Color(0xFF171717)
+        : const Color(0xFFFAFAFA);
     return CustomAccentPreset(
       id: 'custom',
       name: 'Свой цвет (#${hex.replaceFirst('#', '')})',
@@ -286,9 +341,12 @@ class CustomAccentPreset extends AccentPreset {
       final r = c.r / 255.0;
       final g = c.g / 255.0;
       final b = c.b / 255.0;
-      double chan(double v) => v <= 0.03928 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4) as double;
+      double chan(double v) => v <= 0.03928
+          ? v / 12.92
+          : math.pow((v + 0.055) / 1.055, 2.4) as double;
       return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b);
     }
+
     return lum(c);
   }
 }
@@ -306,7 +364,8 @@ class ThemeModeSelector extends ConsumerWidget {
 
     // Determine current selected value
     String currentValue;
-    if (settings.customThemePath != null && settings.customThemePath!.isNotEmpty) {
+    if (settings.customThemePath != null &&
+        settings.customThemePath!.isNotEmpty) {
       currentValue = 'custom:${settings.customThemePath!}';
     } else {
       currentValue = settings.themeMode.name; // 'system', 'light', 'dark'
@@ -336,16 +395,19 @@ class ThemeModeSelector extends ConsumerWidget {
             if (value == null) return;
             if (value.startsWith('custom:')) {
               final themeName = value.substring(7);
-              notifier.update((s) => s.copyWith(
-                themeMode: AppThemeMode.dark,
-                customThemePath: themeName,
-              ));
+              notifier.update(
+                (s) => s.copyWith(
+                  themeMode: AppThemeMode.dark,
+                  customThemePath: themeName,
+                ),
+              );
             } else {
-              final mode = AppThemeMode.values.firstWhere((m) => m.name == value);
-              notifier.update((s) => s.copyWith(
-                themeMode: mode,
-                customThemePath: null,
-              ));
+              final mode = AppThemeMode.values.firstWhere(
+                (m) => m.name == value,
+              );
+              notifier.update(
+                (s) => s.copyWith(themeMode: mode, clearCustomThemePath: true),
+              );
             }
           },
           options: options,
@@ -395,10 +457,12 @@ class AccentPresetSelector extends ConsumerWidget {
               preset: preset,
               selected: selected,
               onTap: () {
-                notifier.update((s) => s.copyWith(
-                  accentPreset: preset.id,
-                  customAccentColor: '',
-                ));
+                notifier.update(
+                  (s) => s.copyWith(
+                    accentPreset: preset.id,
+                    customAccentColor: '',
+                  ),
+                );
               },
             );
           }).toList(),
@@ -413,10 +477,12 @@ class AccentPresetSelector extends ConsumerWidget {
                 onSubmitted: (value) {
                   final v = value.trim();
                   if (v.isEmpty || _isValidHex(v)) {
-                    notifier.update((s) => s.copyWith(
-                      customAccentColor: v,
-                      accentPreset: v.isEmpty ? 'graphite' : s.accentPreset,
-                    ));
+                    notifier.update(
+                      (s) => s.copyWith(
+                        customAccentColor: v,
+                        accentPreset: v.isEmpty ? 'graphite' : s.accentPreset,
+                      ),
+                    );
                   }
                 },
               ),
@@ -424,7 +490,8 @@ class AccentPresetSelector extends ConsumerWidget {
             const SizedBox(width: 8),
             if (settings.customAccentColor.isNotEmpty)
               PortButton.outline(
-                onPressed: () => notifier.update((s) => s.copyWith(customAccentColor: '')),
+                onPressed: () =>
+                    notifier.update((s) => s.copyWith(customAccentColor: '')),
                 child: const Text('Сбросить'),
               ),
           ],
@@ -468,7 +535,13 @@ class _AccentSwatch extends StatelessWidget {
             width: selected ? 3 : 1,
           ),
           boxShadow: selected
-              ? [BoxShadow(color: accent.withValues(alpha: 0.4), blurRadius: 8, spreadRadius: 1)]
+              ? [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.4),
+                    blurRadius: 8,
+                    spreadRadius: 1,
+                  ),
+                ]
               : null,
         ),
         child: selected
@@ -502,10 +575,22 @@ class _CustomThemeManagerState extends ConsumerState<CustomThemeManager> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     setState(() => _loading = true);
-    final themes = await ThemeTokensStorage.loadAll();
-    if (mounted) setState(() { _themes = themes; _loading = false; });
+    try {
+      final themes = await ThemeTokensStorage.loadAll();
+      if (mounted) setState(() => _themes = themes);
+    } on FileSystemException {
+      if (mounted) _showThemeError('Не удалось загрузить темы');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _saveCurrentAsTheme() async {
@@ -513,7 +598,18 @@ class _CustomThemeManagerState extends ConsumerState<CustomThemeManager> {
     if (name.isEmpty) return;
     // Сохраняем текущие токены PortColors как тему
     final tokens = _currentTokens();
-    await ThemeTokensStorage.saveTheme(CustomThemeTokens(name: name, tokens: tokens));
+    try {
+      await ThemeTokensStorage.saveTheme(
+        CustomThemeTokens(name: name, tokens: tokens),
+      );
+    } on FormatException catch (error) {
+      if (mounted) _showThemeError(error.message);
+      return;
+    } on FileSystemException {
+      if (mounted) _showThemeError('Не удалось сохранить тему');
+      return;
+    }
+    if (!mounted) return;
     _nameController.clear();
     await _load();
     // Update customThemeNames in settings
@@ -551,31 +647,45 @@ class _CustomThemeManagerState extends ConsumerState<CustomThemeManager> {
     };
   }
 
-  String _toHex(Color c) => '#${c.value.toRadixString(16).padLeft(8, '0').substring(2)}';
+  String _toHex(Color c) =>
+      '#${c.value.toRadixString(16).padLeft(8, '0').substring(2)}';
 
   Future<void> _applyTheme(CustomThemeTokens theme) async {
     // Применяем сохранённую тему: сохраняем путь, загружаем токены в PortColors
     if (!mounted) return;
-    
+
     final notifier = ref.read(appSettingsProvider.notifier);
-    
+
     // Load tokens and apply to PortColors
     PortColors.setCustomTokens(theme.tokens);
     PortColors.notifyThemeChanged();
-    
+
     // Set the custom theme path to trigger theme loading
-    notifier.update((s) => s.copyWith(
-      themeMode: AppThemeMode.dark,
-      customThemePath: theme.name,
-    ));
-    
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Тема "${theme.name}" применена')),
+    notifier.update(
+      (s) =>
+          s.copyWith(themeMode: AppThemeMode.dark, customThemePath: theme.name),
     );
+
+    PortToaster.of(
+      context,
+    ).show(PortToast(title: Text('Тема "${theme.name}" применена')));
+  }
+
+  void _showThemeError(String message) {
+    PortToaster.of(context).show(PortToast.destructive(title: Text(message)));
   }
 
   Future<void> _deleteTheme(String name) async {
-    await ThemeTokensStorage.deleteTheme(name);
+    try {
+      await ThemeTokensStorage.deleteTheme(name);
+    } on FormatException catch (error) {
+      if (mounted) _showThemeError(error.message);
+      return;
+    } on FileSystemException {
+      if (mounted) _showThemeError('Не удалось удалить тему');
+      return;
+    }
+    if (!mounted) return;
     await _load();
     // Remove from customThemeNames
     if (mounted) {
@@ -584,15 +694,16 @@ class _CustomThemeManagerState extends ConsumerState<CustomThemeManager> {
       final names = settings.customThemeNames.where((n) => n != name).toList();
       notifier.update((s) => s.copyWith(customThemeNames: names));
       // Clear customThemePath if it was the deleted theme
-      if (settings.customThemePath?.split('/').last.split('.').first == name) {
-        notifier.update((s) => s.copyWith(customThemePath: null));
+      if (settings.customThemePath == name) {
+        notifier.update((s) => s.copyWith(clearCustomThemePath: true));
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+    if (_loading)
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -621,11 +732,15 @@ class _CustomThemeManagerState extends ConsumerState<CustomThemeManager> {
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: _themes.map((theme) => _ThemeCard(
-              theme: theme,
-              onApply: () => _applyTheme(theme),
-              onDelete: () => _deleteTheme(theme.name),
-            )).toList(),
+            children: _themes
+                .map(
+                  (theme) => _ThemeCard(
+                    theme: theme,
+                    onApply: () => _applyTheme(theme),
+                    onDelete: () => _deleteTheme(theme.name),
+                  ),
+                )
+                .toList(),
           ),
       ],
     );
@@ -655,24 +770,39 @@ class _ThemeCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(theme.name, style: PortText.small, maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(
+          theme.name,
+          style: PortText.small,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 4,
           runSpacing: 4,
-          children: theme.tokens.entries.take(6).map((e) => Container(
-            width: 20,
-            height: 20,
-            decoration: BoxDecoration(
-              color: _parseHex(e.value),
-              borderRadius: BorderRadius.circular(4),
-            ),
-          )).toList(),
+          children: theme.tokens.entries
+              .take(6)
+              .map(
+                (e) => Container(
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    color: _parseHex(e.value),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              )
+              .toList(),
         ),
         const SizedBox(height: 8),
         Row(
           children: [
-            Expanded(child: PortButton.outline(onPressed: onApply, child: const Text('Применить'))),
+            Expanded(
+              child: PortButton.outline(
+                onPressed: onApply,
+                child: const Text('Применить'),
+              ),
+            ),
             const SizedBox(width: 4),
             PortButton.outline(
               onPressed: onDelete,
@@ -778,7 +908,9 @@ class _IconStyleOption extends StatelessWidget {
             Text(
               label,
               style: PortText.small.copyWith(
-                color: selected ? PortColors.accentForeground : PortColors.foreground,
+                color: selected
+                    ? PortColors.accentForeground
+                    : PortColors.foreground,
               ),
             ),
           ],
@@ -811,7 +943,8 @@ class WindowStyleSelector extends ConsumerWidget {
               label: _windowStyleLabel(style),
               value: style,
               selected: selected,
-              onTap: () => notifier.update((s) => s.copyWith(windowStyle: style)),
+              onTap: () =>
+                  notifier.update((s) => s.copyWith(windowStyle: style)),
             );
           }).toList(),
         ),
@@ -861,7 +994,9 @@ class _WindowStyleOption extends StatelessWidget {
         child: Text(
           label,
           style: PortText.small.copyWith(
-            color: selected ? PortColors.accentForeground : PortColors.foreground,
+            color: selected
+                ? PortColors.accentForeground
+                : PortColors.foreground,
           ),
         ),
       ),

@@ -41,9 +41,17 @@ class ServerIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final path = iconPath;
     if (path != null && path.isNotEmpty) {
+      final pixels = (size * MediaQuery.devicePixelRatioOf(context))
+          .ceil()
+          .clamp(1, 256);
       return ClipOval(
-        child: Image.file(
-          File(path),
+        child: Image(
+          image: ResizeImage(
+            FileImage(File(path)),
+            width: pixels,
+            height: pixels,
+            policy: ResizeImagePolicy.fit,
+          ),
           width: size,
           height: size,
           fit: BoxFit.cover,
@@ -82,9 +90,7 @@ class ServerIcon extends StatelessWidget {
     // остальных стилях — всегда реальный глиф, чтобы иконка была видна
     // даже там, где цветные эмодзи не поддерживаются шрифтом.
     if (style == IconStyle.custom) {
-      return _bubble(
-        _CenteredGlyph(glyph: value, fontSize: size * 0.5),
-      );
+      return _bubble(_CenteredGlyph(glyph: value, fontSize: size * 0.5));
     }
 
     final iconData = _styledIconData(value, iso != null, style);
@@ -99,9 +105,21 @@ class ServerIcon extends StatelessWidget {
     final style = ServerIconStyle.current;
     final (radius, background, borderColor) = switch (style) {
       IconStyle.system => (size / 2, PortColors.background, PortColors.border),
-      IconStyle.material => (size * 0.25, const Color(0xFF14243D), const Color(0xFF3B82F6)),
-      IconStyle.cupertino => (size * 0.22, const Color(0xFF232330), const Color(0xFF7DD3FC)),
-      IconStyle.fluent => (size * 0.12, const Color(0xFF2B2438), const Color(0xFFA78BFA)),
+      IconStyle.material => (
+        size * 0.25,
+        const Color(0xFF14243D),
+        const Color(0xFF3B82F6),
+      ),
+      IconStyle.cupertino => (
+        size * 0.22,
+        const Color(0xFF232330),
+        const Color(0xFF7DD3FC),
+      ),
+      IconStyle.fluent => (
+        size * 0.12,
+        const Color(0xFF2B2438),
+        const Color(0xFFA78BFA),
+      ),
       IconStyle.custom => (size / 2, PortColors.background, PortColors.accent),
     };
     return Container(

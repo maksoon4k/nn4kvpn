@@ -23,11 +23,7 @@ Map<String, dynamic> buildXrayConfig(
         'protocol': 'socks',
         'settings': {'udp': true},
       },
-      {
-        'listen': '127.0.0.1',
-        'port': httpPort,
-        'protocol': 'http',
-      },
+      {'listen': '127.0.0.1', 'port': httpPort, 'protocol': 'http'},
     ],
     'outbounds': _orderedOutbounds(server, defaultOutboundTag),
     if (routingRules.isNotEmpty) 'routing': _routing(routingRules),
@@ -124,6 +120,7 @@ Map<String, dynamic> _outbound(ServerConfig server) => switch (server) {
   VmessConfig server => _vmessOutbound(server),
   TrojanConfig server => _trojanOutbound(server),
   ShadowsocksConfig server => _shadowsocksOutbound(server),
+  ForwardProxyConfig server => _forwardProxyOutbound(server),
 };
 
 /// Общий streamSettings для TCP-транспортов с опциональным TLS и WebSocket/gRPC.
@@ -253,6 +250,29 @@ Map<String, dynamic> _shadowsocksOutbound(ShadowsocksConfig server) => {
   },
 };
 
+Map<String, dynamic> _forwardProxyOutbound(ForwardProxyConfig server) => {
+  'protocol': server.socks ? 'socks' : 'http',
+  'tag': 'proxy',
+  'settings': {
+    'servers': [
+      {
+        'address': server.address,
+        'port': server.port,
+        if (server.username != null)
+          'users': [
+            {'user': server.username, 'pass': server.password ?? ''},
+          ],
+      },
+    ],
+  },
+  if (server.tls)
+    'streamSettings': _streamSettingsFor(
+      network: TransportNetwork.tcp,
+      tls: true,
+      sni: server.serverName ?? server.address,
+    ),
+};
+
 Map<String, dynamic> _vlessOutbound(VlessConfig server) => {
   'protocol': 'vless',
   'tag': 'proxy',
@@ -347,11 +367,7 @@ Map<String, dynamic> _streamSettings(VlessConfig server) {
 Map<String, dynamic> _hysteria2Outbound(Hysteria2Config server) => {
   'protocol': 'hysteria',
   'tag': 'proxy',
-  'settings': {
-    'version': 2,
-    'address': server.address,
-    'port': server.port,
-  },
+  'settings': {'version': 2, 'address': server.address, 'port': server.port},
   'streamSettings': {
     'network': 'hysteria',
     'security': 'tls',

@@ -8,6 +8,52 @@ import 'package:flux/engines/xray/xray_config_mapper.dart';
 import 'package:flux/features/servers/base64_subscription_parser.dart';
 
 void main() {
+  test('SOCKS5 import survives storage and maps credentials for Xray', () {
+    final parsed = parseBase64Subscription(
+      'socks5://me:p%40ss@proxy.example:1080#Office',
+    );
+    final config = ServerConfig.fromJson(parsed.servers.single.config.toJson());
+    expect(config, isA<ForwardProxyConfig>());
+    final mapped = buildXrayConfig(config, socksPort: 10808, httpPort: 10809);
+    final outbound = (mapped['outbounds'] as List).first as Map;
+    expect(outbound['protocol'], 'socks');
+    expect(outbound['settings']['servers'].single, {
+      'address': 'proxy.example',
+      'port': 1080,
+      'users': [
+        {'user': 'me', 'pass': 'p@ss'},
+      ],
+    });
+  });
+
+  test(
+    'imports wrapped base64, skips malformed VMess and decodes SIP002 IPv6',
+    () {
+      final body = base64Url
+          .encode(
+            utf8.encode(
+              [
+                'vmess://${base64.encode(utf8.encode('[]'))}',
+                'ss://${base64Url.encode(utf8.encode('aes-128-gcm:sample'))}@[2001:db8::1]:8388/#Нидерланды',
+                'hy2://sample@other.example:443#Second',
+              ].join('\r\n'),
+            ),
+          )
+          .replaceAll('=', '');
+      final wrapped = RegExp(
+        r'.{1,37}',
+      ).allMatches(body).map((part) => part.group(0)).join('\r\n');
+      final result = parseBase64Subscription(wrapped);
+      expect(result.servers.map((server) => server.name), [
+        'Нидерланды',
+        'Second',
+      ]);
+      expect(result.servers.first.config.address, '2001:db8::1');
+      expect(result.skipped.single.label, 'vmess');
+      expect(result.skipped.single.reason, contains('VMess'));
+    },
+  );
+
   test('decodes a base64 body with mixed supported/unsupported links', () {
     const links = [
       'vless://uuid-1@de1.example.com:443'

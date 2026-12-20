@@ -70,6 +70,11 @@ String? parseFluxDeepLink(String raw) {
           'vless',
           'hysteria2',
           'hy2',
+          'vmess',
+          'trojan',
+          'ss',
+          'socks',
+          'socks5',
           'https',
           'http',
         }.contains(target.scheme)) {
@@ -79,6 +84,8 @@ String? parseFluxDeepLink(String raw) {
     // updater action is authorized by a deep link itself.
     return payload;
   } on FormatException {
+    return null;
+  } on ArgumentError {
     return null;
   }
 }

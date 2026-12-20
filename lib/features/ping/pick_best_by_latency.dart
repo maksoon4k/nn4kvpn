@@ -22,7 +22,7 @@ String? pickBestByLatency(
 
   for (final leaf in leaves) {
     final entry = pingCache[leaf.id];
-    if (entry == null) continue;
+    if (entry == null || !entry.matchesVariant(leaf)) continue;
     if (now.difference(entry.measuredAt) > _maxPingAge) continue;
     if (bestLatency == null || entry.latencyMs < bestLatency) {
       best = leaf;

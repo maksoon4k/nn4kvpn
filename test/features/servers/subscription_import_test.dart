@@ -43,6 +43,62 @@ String _mjBody(Subscription subscription) => jsonEncode({
 });
 
 void main() {
+  test(
+    'keeps named profiles on the same host through refresh and reset',
+    () async {
+      var body =
+          'VLESS://a@shared.example:443#First%20Profile\n'
+          'trojan://b@shared.example:8443#Second%20Profile';
+      final client = MockClient((_) async => http.Response(body, 200));
+      addTearDown(client.close);
+      final initial =
+          await importLink(
+                'https://example.com/sub',
+                client: client,
+                autoGroup: false,
+              )
+              as SubscriptionImportResultOk;
+      final initialLeaves = (initial.subscription.root as ServerGroup).children
+          .whereType<ServerLeaf>()
+          .toList();
+      expect(initialLeaves.map((leaf) => leaf.name), [
+        'First Profile',
+        'Second Profile',
+      ]);
+      body =
+          'trojan://new@shared.example:8443#Second%20Profile\n'
+          'vless://rotated@shared.example:443#First%20Profile';
+      for (final reset in [false, true]) {
+        final refreshed =
+            await refreshSubscription(
+                  initial.subscription,
+                  client: client,
+                  autoGroup: false,
+                  resetOrder: reset,
+                )
+                as SubscriptionImportResultOk;
+        final leaves = (refreshed.subscription.root as ServerGroup).children
+            .whereType<ServerLeaf>()
+            .toList();
+        expect(leaves, hasLength(2));
+        expect(
+          leaves.map((leaf) => leaf.id),
+          reset
+              ? initialLeaves.reversed.map((leaf) => leaf.id)
+              : initialLeaves.map((leaf) => leaf.id),
+        );
+        expect(
+          leaves
+              .firstWhere((leaf) => leaf.name == 'Second Profile')
+              .variants
+              .single
+              .config,
+          isA<TrojanConfig>(),
+        );
+      }
+    },
+  );
+
   group('untrusted subscription response limits', () {
     test(
       'rejects an oversized body instead of parsing it or trying fallback hosts',

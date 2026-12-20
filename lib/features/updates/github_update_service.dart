@@ -162,14 +162,33 @@ class GitHubUpdateService {
 
   /// Re-check immediately before launch, not only when the download completed.
   Future<void> verifyDownloaded(DownloadedUpdate update) async {
+    await verifiedInstallerFile(update);
+  }
+
+  Future<File> verifiedInstallerFile(DownloadedUpdate update) async {
     try {
-      if (await update.file.length() != update.release.installer.size) {
+      final file = update.file.absolute;
+      final expectedName = 'NN4KSetup-${update.release.version}.exe';
+      if (file.uri.pathSegments.last != expectedName ||
+          !file.parent.uri.pathSegments.reversed
+              .skip(1)
+              .first
+              .startsWith('nn4k-update-') ||
+          await FileSystemEntity.type(file.parent.path, followLinks: false) !=
+              FileSystemEntityType.directory ||
+          await FileSystemEntity.type(file.path, followLinks: false) !=
+              FileSystemEntityType.file) {
+        throw const UpdateException(UpdateFailure.storage);
+      }
+      final installer = File(await file.resolveSymbolicLinks());
+      if (await installer.length() != update.release.installer.size) {
         throw const UpdateException(UpdateFailure.unexpectedSize);
       }
-      final digest = await sha256.bind(update.file.openRead()).first;
+      final digest = await sha256.bind(installer.openRead()).first;
       if (digest.toString() != update.release.installer.sha256) {
         throw const UpdateException(UpdateFailure.checksumMismatch);
       }
+      return installer;
     } on UpdateException {
       rethrow;
     } catch (_) {

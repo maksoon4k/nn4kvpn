@@ -111,23 +111,7 @@ installer SHA-256, stop owned engines, install in place and restart. End-to-end
 upgrading to a genuinely newer release still requires a separate installation test.
 
 ### What's new
-- YouTube now opens the real site in the system browser. Home, search and
-  `youtube.com`/`youtu.be` links are validated and opened over HTTPS; no
-  embedded player or account token is added.
-- The cassette recorder now actually plays sound: original synthesized PCM loops
-  or a user-picked local audio file. Microphone recording is still not included.
-- Added a bounded first-person 3D voxel sandbox and Minesweeper. Losing
-  Minesweeper offers a safe close of NN4K; it never crashes the app or changes
-  the VPN on its own. Both are local and need no downloads.
-- Targeted pings: right-click a server to ping it, or use the button beside a
-  folder to ping that group. Stale replies are invalidated and never overwrite
-  a newer request.
-- Fixed newly imported backgrounds sometimes never replacing the previous one.
-  Imports use immutable names and the old copy is retired only after the new
-  selection is saved.
-- Per-application TUN routing: `direct`/`proxy`/`block` rules, whitelist and
-  blacklist defaults, a running-process picker, manual executable entries and a
-  JSON editor. Rules persist across restarts and are validated before saving.
+__CHANGELOG__
 
 Builds are not Authenticode-signed unless the owner adds signing separately.
 A checksum confirms integrity; it is not an antivirus or publisher-trust guarantee.
@@ -151,7 +135,12 @@ $coreVersions = ConvertFrom-StringData ([IO.File]::ReadAllText((Join-Path $PSScr
 foreach ($key in @('XRAY_VERSION', 'SING_BOX_VERSION')) {
     if ($coreVersions[$key] -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid pinned component version for source notices.' }
 }
-$notes = $notesTemplate.Replace('__VERSION__', $Version).Replace('__XRAY_VERSION__', $coreVersions.XRAY_VERSION).Replace('__SING_BOX_VERSION__', $coreVersions.SING_BOX_VERSION)
+$changelogFile = Join-Path (Split-Path -Parent $PSScriptRoot) "docs/changelog/changelog-$Version.md"
+$changelog = '- See the tagged source for the changes in this version.'
+if (Test-Path -LiteralPath $changelogFile -PathType Leaf) {
+    $changelog = [IO.File]::ReadAllText($changelogFile).Trim()
+}
+$notes = $notesTemplate.Replace('__VERSION__', $Version).Replace('__XRAY_VERSION__', $coreVersions.XRAY_VERSION).Replace('__SING_BOX_VERSION__', $coreVersions.SING_BOX_VERSION).Replace('__CHANGELOG__', $changelog)
 [IO.File]::WriteAllText($notesFile, $notes, [Text.UTF8Encoding]::new($false))
 if ($null -eq $releaseId) {
     $arguments = @('release', 'create', "v$Version", '--repo', $Repository,

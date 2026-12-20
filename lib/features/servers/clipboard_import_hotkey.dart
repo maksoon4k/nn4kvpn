@@ -4,12 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core_abstraction/app_settings_provider.dart';
 import '../../core_abstraction/core_config_provider.dart';
 import '../../l10n/strings.dart';
 import '../../widgets/port_ui/port_ui.dart';
 import 'apply_mj_payload.dart';
 import 'subscription_import.dart';
+import 'subscription_refresh_controller.dart';
 
 /// Глобальная вставка по Ctrl+V (Cmd+V на macOS): если в буфере обмена
 /// лежит что-то похожее на `vless://` или `http(s)://` ссылку и фокус сейчас
@@ -27,8 +27,7 @@ class ClipboardImportHotkey extends ConsumerStatefulWidget {
       _ClipboardImportHotkeyState();
 }
 
-class _ClipboardImportHotkeyState
-    extends ConsumerState<ClipboardImportHotkey> {
+class _ClipboardImportHotkeyState extends ConsumerState<ClipboardImportHotkey> {
   bool _busy = false;
 
   @override
@@ -72,48 +71,39 @@ class _ClipboardImportHotkeyState
     final text = data?.text?.trim();
     if (text == null) return;
 
+    final lowerText = text.toLowerCase();
     final looksLikeLink =
-        text.startsWith('vless://') ||
-        text.startsWith('hysteria2://') ||
-        text.startsWith('hy2://') ||
-        text.startsWith('vmess://') ||
-        text.startsWith('trojan://') ||
-        text.startsWith('ss://') ||
-        text.startsWith('http://') ||
-        text.startsWith('https://');
+        lowerText.startsWith('vless://') ||
+        lowerText.startsWith('hysteria2://') ||
+        lowerText.startsWith('hy2://') ||
+        lowerText.startsWith('vmess://') ||
+        lowerText.startsWith('trojan://') ||
+        lowerText.startsWith('ss://') ||
+        lowerText.startsWith('socks://') ||
+        lowerText.startsWith('socks5://') ||
+        lowerText.startsWith('http://') ||
+        lowerText.startsWith('https://');
     if (!looksLikeLink) return;
 
     _busy = true;
     try {
-      final autoGroup = ref.read(appSettingsProvider).autoGroupSubscriptions;
-      final result = await importLink(text, autoGroup: autoGroup);
+      final (:result, :refreshed) = await ref.read(importServerLinkProvider)(
+        text,
+      );
       if (!mounted) return;
 
       switch (result) {
         case SingleServerImportResult(:final leaf):
           ref.read(coreConfigProvider.notifier).addServers([leaf]);
           _showToast(S.serverAddedFromClipboard, leaf.name);
-        case SubscriptionImportResultOk(:final subscription):
-          final existing = findSubscriptionByUrl(
-            ref.read(coreConfigProvider).subscriptions,
-            subscription.url,
+        case SubscriptionImportResultOk(:final subscription, :final skipped):
+          _showSubscriptionToast(
+            refreshed
+                ? S.subscriptionUpdated
+                : S.subscriptionAddedFromClipboard,
+            subscription.name,
+            skipped.length,
           );
-          if (existing != null) {
-            final refreshed = await refreshSubscription(
-              existing,
-              autoGroup: autoGroup,
-            );
-            if (!mounted) return;
-            if (refreshed case SubscriptionImportResultOk(:final subscription)) {
-              ref
-                  .read(coreConfigProvider.notifier)
-                  .updateSubscription(subscription);
-              _showToast(S.subscriptionUpdated, subscription.name);
-            }
-          } else {
-            ref.read(coreConfigProvider.notifier).addSubscription(subscription);
-            _showToast(S.subscriptionAddedFromClipboard, subscription.name);
-          }
         case MjImportResultOk(:final payload):
           final summary = applyMjPayload(ref, payload);
           _showToast(S.magicJsonFromClipboard, summary);
@@ -125,11 +115,18 @@ class _ClipboardImportHotkeyState
     }
   }
 
+  void _showSubscriptionToast(String title, String name, int skipped) {
+    _showToast(
+      title,
+      skipped == 0 ? name : '$name\n${S.subscriptionSkipped(skipped)}',
+    );
+  }
+
   void _showToast(String title, String description) {
     if (!mounted) return;
-    PortToaster.of(context).show(
-      PortToast(title: Text(title), description: Text(description)),
-    );
+    PortToaster.of(
+      context,
+    ).show(PortToast(title: Text(title), description: Text(description)));
   }
 
   void _showErrorToast(String reason) {

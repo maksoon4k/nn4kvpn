@@ -181,6 +181,7 @@ class _FluxAppState extends ConsumerState<FluxApp>
   bool _settingsOpen = false;
   bool _openUpdatesInitially = false;
   bool _deepLinkDialogOpen = false;
+  bool _windowVisible = true;
 
   @override
   void initState() {
@@ -220,7 +221,25 @@ class _FluxAppState extends ConsumerState<FluxApp>
   // этого прилетает сюда. Полный выход — только через пункт "Выход" в трее
   // (`tray.dart`), который сначала снимает preventClose.
   @override
-  void onWindowClose() => windowManager.hide();
+  void onWindowClose() {
+    _setWindowVisible(false);
+    windowManager.hide();
+  }
+
+  @override
+  void onWindowMinimize() => _setWindowVisible(false);
+
+  @override
+  void onWindowRestore() => _setWindowVisible(true);
+
+  @override
+  void onWindowFocus() => _setWindowVisible(true);
+
+  void _setWindowVisible(bool visible) {
+    if (_windowVisible != visible && mounted) {
+      setState(() => _windowVisible = visible);
+    }
+  }
 
   Future<void> _handleIncomingDeepLink(String link) async {
     if (Platform.isWindows || Platform.isMacOS) {
@@ -258,9 +277,11 @@ class _FluxAppState extends ConsumerState<FluxApp>
     PortBrightness.current = switch (settings.themeMode) {
       AppThemeMode.light => Brightness.light,
       AppThemeMode.dark => Brightness.dark,
-      AppThemeMode.system => View.of(context).platformDispatcher.platformBrightness,
+      AppThemeMode.system => View.of(
+        context,
+      ).platformDispatcher.platformBrightness,
     };
-    
+
     // Стиль иконок серверов — см. ServerIconStyle (тот же паттерн, что
     // PortBrightness.current): обновляется здесь при каждой перестройке.
     ServerIconStyle.current = settings.iconStyle;
@@ -277,9 +298,11 @@ class _FluxAppState extends ConsumerState<FluxApp>
     // Apply accent preset colors to PortColors. If a custom theme is active
     // and no explicit accent preset was chosen, let the theme's accent win.
     final accent = ref.watch(accentColorProvider);
-    final hasCustomTheme = settings.customThemePath != null &&
+    final hasCustomTheme =
+        settings.customThemePath != null &&
         settings.customThemePath!.isNotEmpty;
-    final explicitAccent = settings.customAccentColor.isNotEmpty ||
+    final explicitAccent =
+        settings.customAccentColor.isNotEmpty ||
         settings.accentPreset != 'graphite';
     if (hasCustomTheme && !explicitAccent) {
       PortColors.setAccentColors(null, null);
@@ -291,19 +314,23 @@ class _FluxAppState extends ConsumerState<FluxApp>
     }
 
     // Watch custom theme tokens and apply them when loaded
-    ref.listen<AsyncValue<Map<String, String>?>>(customThemeTokensProvider, (previous, next) {
+    ref.listen<AsyncValue<Map<String, String>?>>(customThemeTokensProvider, (
+      previous,
+      next,
+    ) {
       next.whenData((tokens) {
         PortColors.setCustomTokens(tokens);
         PortColors.notifyThemeChanged();
       });
     });
-    
+
     // Trigger initial load if custom theme path is set
     if (hasCustomTheme) {
       ref.read(customThemeTokensProvider);
     }
 
     return PortApp(
+      animationsEnabled: _windowVisible,
       navigatorKey: widget.navigatorKey,
       title: 'NN4K',
       home: ClipboardImportHotkey(

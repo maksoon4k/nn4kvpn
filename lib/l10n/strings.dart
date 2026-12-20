@@ -137,8 +137,35 @@ abstract final class S {
   // import_subscription_sheet.dart
   static String get addServer => _en ? 'Add server' : 'Добавить сервер';
   static String get subscriptionOrVlessLinkDescription => _en
-      ? 'A subscription link or a vless:// link'
-      : 'Ссылка на подписку или vless:// ссылка';
+      ? 'A subscription URL or a server link'
+      : 'Ссылка на подписку или отдельный сервер';
+  static String get subscriptionRefreshFailed =>
+      _en ? 'Could not refresh subscription' : 'Не удалось обновить подписку';
+  static String get subscriptionChangedDuringRefresh => _en
+      ? 'The subscription changed during refresh. Try again.'
+      : 'Подписка изменилась во время обновления. Повторите попытку.';
+  static String get refreshAllSubscriptions =>
+      _en ? 'Refresh subscriptions' : 'Обновить подписки';
+  static String subscriptionRefreshProgress(int completed, int total) => _en
+      ? 'Refreshing subscriptions: $completed of $total'
+      : 'Обновление подписок: $completed из $total';
+  static String subscriptionRefreshSummary(int updated, int failed) => _en
+      ? 'Updated: $updated · Failed: $failed'
+      : 'Обновлено: $updated · Ошибок: $failed';
+  static String get searchServers => _en ? 'Find servers' : 'Поиск серверов';
+  static String get noMatchingServers =>
+      _en ? 'No matching servers' : 'Серверы не найдены';
+  static String get clearServerSearch =>
+      _en ? 'Clear search' : 'Очистить поиск';
+  static String matchingServersCount(int count) =>
+      _en ? 'Matching servers: $count' : 'Найдено серверов: $count';
+  static String get pingMatchingServers =>
+      _en ? 'Ping matching servers' : 'Проверить найденные серверы';
+  static String get pingAllServers =>
+      _en ? 'Ping all servers' : 'Проверить все серверы';
+  static String subscriptionSkipped(int count) => _en
+      ? 'Profiles skipped due to unsupported or invalid settings: $count'
+      : 'Пропущено профилей с неподдерживаемыми или неверными настройками: $count';
   static String get adding => _en ? 'Adding...' : 'Добавление...';
   static String get add => _en ? 'Add' : 'Добавить';
   static String get linkPlaceholder =>

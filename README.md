@@ -60,8 +60,11 @@ code is not covered by the Windows release or the current audit.
 
 ## Other features
 
-- **Protocols**: VLESS (TCP, XHTTP, TLS, Reality) and Hysteria2.
-- **Subscriptions**: import by URL, auto-refresh, auto-grouping.
+- **Protocols** include VLESS (TCP, XHTTP, WebSocket, gRPC, TLS and Reality), Hysteria2, VMess, Trojan, Shadowsocks and SOCKS5. HTTP CONNECT profiles are accepted through Xray JSON. The app reports skipped profiles when a subscription includes unsupported settings or malformed entries.
+- **Server search.** Find servers by name, folder, subscription, hostname or
+  protocol. With a search active, the ping button measures the matching servers.
+- **Subscriptions.** Import by URL, refresh subscriptions together from the
+  server panel, or enable refresh on startup for individual subscriptions.
 - **Connection modes**: system proxy or TUN tunnel on Windows. TUN requires
   administrator privileges; installing or updating the application does not.
 - **Tray icon, autostart, and window state** on Windows.

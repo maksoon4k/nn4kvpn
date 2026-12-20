@@ -40,8 +40,9 @@ final serverPingQueueProvider = Provider<ServerPingQueue>((ref) {
     },
     onStart: (id) => ref.read(pingingLeafIdsProvider.notifier).start(id),
     onFinish: (id) => ref.read(pingingLeafIdsProvider.notifier).finish(id),
-    onResult: (id, latency) =>
-        ref.read(pingCacheProvider.notifier).setResult(id, latency),
+    onResult: (id, latency, variantId) => ref
+        .read(pingCacheProvider.notifier)
+        .setResult(id, latency, variantId: variantId),
   );
   ref.onDispose(queue.dispose);
   ref.listen(connectionControllerProvider, (previous, next) {
@@ -59,7 +60,7 @@ class ServerPingQueue {
   final bool Function() canPing;
   final void Function(String) onStart;
   final void Function(String) onFinish;
-  final void Function(String, int) onResult;
+  final void Function(String, int, String) onResult;
   final _pending = <String, Future<void>>{};
   Future<void> _tail = Future.value();
   bool _disposed = false;
@@ -77,8 +78,8 @@ class ServerPingQueue {
   Future<void> ping(ServerLeaf leaf) {
     final existing = _pending[leaf.id];
     if (existing != null) return existing;
-    final config = leaf.activeVariant?.config;
-    if (_disposed || !canPing() || config == null) return Future.value();
+    final variant = leaf.activeVariant;
+    if (_disposed || !canPing() || variant == null) return Future.value();
     final generation = _generation;
     onStart(leaf.id);
     final job = _tail.then((_) async {
@@ -86,7 +87,7 @@ class ServerPingQueue {
         if (_disposed || generation != _generation || !canPing()) return;
         final selected = settings();
         final latency = await service.ping(
-          config,
+          variant.config,
           mode: selected.pingMode,
           pingTestUrl: selected.pingTestUrl,
         );
@@ -94,7 +95,7 @@ class ServerPingQueue {
             generation == _generation &&
             canPing() &&
             latency != null) {
-          onResult(leaf.id, latency);
+          onResult(leaf.id, latency, variant.id);
         }
       } catch (_) {
         // A failed measurement or cache write must not strand the busy state

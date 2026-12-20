@@ -11,6 +11,7 @@ class PortInput extends StatefulWidget {
   final bool autofocus;
   final bool obscureText;
   final ValueChanged<String>? onSubmitted;
+  final ValueChanged<String>? onChanged;
 
   const PortInput({
     super.key,
@@ -21,6 +22,7 @@ class PortInput extends StatefulWidget {
     this.autofocus = false,
     this.obscureText = false,
     this.onSubmitted,
+    this.onChanged,
   });
 
   @override
@@ -84,6 +86,7 @@ class _PortInputState extends State<PortInput> {
           enableSuggestions: !widget.obscureText,
           autocorrect: !widget.obscureText,
           onSubmitted: widget.onSubmitted,
+          onChanged: widget.onChanged,
           style: TextStyle(color: PortColors.foreground, fontSize: 14),
           cursorColor: PortColors.primary,
           decoration: InputDecoration(

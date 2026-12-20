@@ -28,6 +28,15 @@ const _poland = ServerLeaf(
 );
 
 void main() {
+  test('auto selection ignores measurements for a different variant', () {
+    final now = DateTime.now();
+    final cache = {
+      'de': PingCacheEntry(latencyMs: 1, measuredAt: now, variantId: 'old'),
+      'pl': PingCacheEntry(latencyMs: 100, measuredAt: now, variantId: 'v2'),
+    };
+    expect(pickBestByLatency([_germany, _poland], cache), 'pl');
+  });
+
   test('picks the leaf with the lowest fresh latency', () {
     final now = DateTime.now();
     final cache = {
@@ -39,7 +48,9 @@ void main() {
   });
 
   test('ignores leaves with no cache entry', () {
-    final cache = {'de': PingCacheEntry(latencyMs: 120, measuredAt: DateTime.now())};
+    final cache = {
+      'de': PingCacheEntry(latencyMs: 120, measuredAt: DateTime.now()),
+    };
 
     expect(pickBestByLatency([_germany, _poland], cache), 'de');
   });

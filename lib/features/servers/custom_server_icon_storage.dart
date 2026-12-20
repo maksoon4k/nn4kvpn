@@ -16,13 +16,6 @@ Future<String> importServerIcon(String sourcePath) async {
   return target.path;
 }
 
-Future<void> deleteServerIcon(String path) async {
-  try {
-    final file = File(path);
-    if (await file.exists()) await file.delete();
-  } catch (_) {}
-}
-
 String _extension(String path) {
   final index = path.lastIndexOf('.');
   if (index < 0 || index == path.length - 1) return '.png';

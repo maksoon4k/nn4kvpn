@@ -18,16 +18,19 @@ class ShaderBackground extends StatefulWidget {
 
 class _ShaderBackgroundState extends State<ShaderBackground>
     with SingleTickerProviderStateMixin {
-  ui.FragmentProgram? _program;
+  ui.FragmentShader? _shader;
   late final Ticker _ticker;
-  Duration _elapsed = Duration.zero;
+  final _elapsed = ValueNotifier<Duration>(Duration.zero);
 
   @override
   void initState() {
     super.initState();
+    _ticker = createTicker((elapsed) {
+      if (elapsed - _elapsed.value >= const Duration(milliseconds: 32)) {
+        _elapsed.value = elapsed;
+      }
+    });
     _loadShader();
-    _ticker = createTicker((elapsed) => setState(() => _elapsed = elapsed))
-      ..start();
   }
 
   @override
@@ -37,48 +40,88 @@ class _ShaderBackgroundState extends State<ShaderBackground>
   }
 
   Future<void> _loadShader() async {
-    final program = await ui.FragmentProgram.fromAsset(widget.assetPath);
-    if (mounted) setState(() => _program = program);
+    final path = widget.assetPath;
+    try {
+      final program = await ui.FragmentProgram.fromAsset(path);
+      if (!mounted || widget.assetPath != path) return;
+      final previous = _shader;
+      setState(() => _shader = program.fragmentShader());
+      if (previous != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+      }
+      _syncTicker();
+    } on Exception catch (error, stack) {
+      if (mounted && widget.assetPath == path) {
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: error, stack: stack),
+        );
+      }
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncTicker();
+  }
+
+  void _syncTicker() {
+    final animate =
+        TickerMode.valuesOf(context).enabled &&
+        !(MediaQuery.maybeOf(context)?.disableAnimations ?? false);
+    if (_shader != null && animate) {
+      if (!_ticker.isActive) {
+        _elapsed.value = Duration.zero;
+        _ticker.start();
+      }
+    } else {
+      _ticker.stop();
+    }
   }
 
   @override
   void dispose() {
     _ticker.dispose();
+    _shader?.dispose();
+    _elapsed.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final program = _program;
-    if (program == null) return const SizedBox.shrink();
-
-    return CustomPaint(
-      size: Size.infinite,
-      painter: _ShaderPainter(
-        program: program,
-        timeSeconds: _elapsed.inMicroseconds / Duration.microsecondsPerSecond,
+    final shader = _shader;
+    if (shader == null) return const SizedBox.shrink();
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size.infinite,
+        painter: _ShaderPainter(shader, _elapsed),
       ),
     );
   }
 }
 
 class _ShaderPainter extends CustomPainter {
-  final ui.FragmentProgram program;
-  final double timeSeconds;
+  final ui.FragmentShader shader;
+  final ValueNotifier<Duration> elapsed;
+  final Paint _paint;
 
-  _ShaderPainter({required this.program, required this.timeSeconds});
+  _ShaderPainter(this.shader, this.elapsed)
+    : _paint = (Paint()..shader = shader),
+      super(repaint: elapsed);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final shader = program.fragmentShader()
+    shader
       ..setFloat(0, size.width)
       ..setFloat(1, size.height)
-      ..setFloat(2, timeSeconds);
-    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+      ..setFloat(
+        2,
+        elapsed.value.inMicroseconds / Duration.microsecondsPerSecond,
+      );
+    canvas.drawRect(Offset.zero & size, _paint);
   }
 
   @override
   bool shouldRepaint(covariant _ShaderPainter oldDelegate) =>
-      oldDelegate.timeSeconds != timeSeconds ||
-      oldDelegate.program != program;
+      oldDelegate.shader != shader;
 }

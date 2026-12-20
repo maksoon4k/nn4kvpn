@@ -219,19 +219,19 @@ class AppSettings {
   final TunCoreType tunCoreType;
   final TunApplicationRouting tunApplicationRouting;
 
-/// Апстрим-резолвер TUN-режима. В Proxy-режиме не используется намеренно:
-/// там xray домены вообще не резолвит, а отдаёт их серверу, который и
-/// резолвит на своей стороне — настройка «DNS для прокси» была бы ручкой,
-/// которая ни на что не влияет.
-final String tunDnsServer;
+  /// Апстрим-резолвер TUN-режима. В Proxy-режиме не используется намеренно:
+  /// там xray домены вообще не резолвит, а отдаёт их серверу, который и
+  /// резолвит на своей стороне — настройка «DNS для прокси» была бы ручкой,
+  /// которая ни на что не влияет.
+  final String tunDnsServer;
 
-/// Optional, measured backup from the same DNS provider. Empty for legacy
-/// single-resolver settings. Both addresses continue to use verified DoT.
-final String tunDnsSecondaryServer;
+  /// Optional, measured backup from the same DNS provider. Empty for legacy
+  /// single-resolver settings. Both addresses continue to use verified DoT.
+  final String tunDnsSecondaryServer;
 
-/// Кастомный DNS-сервер для TUN-режима (вводится вручную, если нужно переопределить).
-/// Пустая строка — использовать автоматически определённый/системный.
-final String tunCustomDnsServer;
+  /// Кастомный DNS-сервер для TUN-режима (вводится вручную, если нужно переопределить).
+  /// Пустая строка — использовать автоматически определённый/системный.
+  final String tunCustomDnsServer;
   final CoreLogLevel coreLogLevel;
 
   /// Enabled protocols for the connection.
@@ -490,8 +490,7 @@ final String tunCustomDnsServer;
     'tunDnsServer': tunDnsServer,
     if (tunDnsSecondaryServer.isNotEmpty)
       'tunDnsSecondaryServer': tunDnsSecondaryServer,
-    if (tunCustomDnsServer.isNotEmpty)
-      'tunCustomDnsServer': tunCustomDnsServer,
+    if (tunCustomDnsServer.isNotEmpty) 'tunCustomDnsServer': tunCustomDnsServer,
     'coreLogLevel': coreLogLevel.name,
     'geoipUrl': geoipUrl,
     'geositeUrl': geositeUrl,
@@ -521,6 +520,7 @@ final String tunCustomDnsServer;
     String? accentPreset,
     String? customAccentColor,
     String? customThemePath,
+    bool clearCustomThemePath = false,
     List<String>? customThemeNames,
     IconStyle? iconStyle,
     WindowStyle? windowStyle,
@@ -568,7 +568,9 @@ final String tunCustomDnsServer;
       homeBackground: homeBackground ?? this.homeBackground,
       accentPreset: accentPreset ?? this.accentPreset,
       customAccentColor: customAccentColor ?? this.customAccentColor,
-      customThemePath: customThemePath ?? this.customThemePath,
+      customThemePath: clearCustomThemePath
+          ? null
+          : customThemePath ?? this.customThemePath,
       customThemeNames: customThemeNames ?? this.customThemeNames,
       iconStyle: iconStyle ?? this.iconStyle,
       windowStyle: windowStyle ?? this.windowStyle,

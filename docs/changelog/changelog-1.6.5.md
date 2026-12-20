@@ -1,0 +1,5 @@
+- Find servers by name, folder, subscription, address or protocol. With search active, the ping button checks the matching servers.
+- Refresh subscriptions together and see which attempts succeeded. Profiles with different names on a shared host remain separate through refreshes.
+- Import supported Xray outbounds and endpoints independently. Added SOCKS5 link import and HTTP CONNECT profiles through Xray JSON.
+- Large lists render rows on demand. Subscription and geo database parsing run outside the UI thread. Animated backgrounds pause when the window is minimized.
+- Ping results track the connection variant and save in batches. Remote profiles cannot supply paths to local icons. Theme filenames and update installer paths have stricter validation.

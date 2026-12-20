@@ -90,6 +90,20 @@ Uint8List _geoIpListBytes(List<Uint8List> entries) {
 }
 
 void main() {
+  test('indexes and loads categories individually', () {
+    final bytes = _geoSiteListBytes([
+      _geoSiteBytes('ZZ', []),
+      _geoSiteBytes('CN', []),
+      _geoSiteBytes('cn', []),
+    ]);
+    expect(parseGeoCategoryNames(bytes), ['cn', 'zz']);
+    expect(readGeoSiteCategory(bytes, 'cn').countryCode, 'CN');
+    expect(
+      () => readGeoSiteCategory(bytes, 'missing'),
+      throwsA(isA<GeoCategoryNotFoundException>()),
+    );
+  });
+
   group('parseGeoSiteDat', () {
     test('parses country code and mixed domain types', () {
       final bytes = _geoSiteListBytes([

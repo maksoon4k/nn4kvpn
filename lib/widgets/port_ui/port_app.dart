@@ -12,9 +12,16 @@ part of 'port_ui.dart';
 class PortApp extends StatelessWidget {
   final GlobalKey<NavigatorState>? navigatorKey;
   final String title;
+  final bool animationsEnabled;
   final Widget home;
 
-  const PortApp({super.key, this.navigatorKey, this.title = '', required this.home});
+  const PortApp({
+    super.key,
+    this.navigatorKey,
+    this.title = '',
+    this.animationsEnabled = true,
+    required this.home,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -30,10 +37,16 @@ class PortApp extends StatelessWidget {
       ],
       supportedLocales: const [Locale('en', 'US')],
       pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) =>
-          PageRouteBuilder<T>(settings: settings, pageBuilder: (context, _, _) => builder(context)),
+          PageRouteBuilder<T>(
+            settings: settings,
+            pageBuilder: (context, _, _) => builder(context),
+          ),
       builder: (context, child) => DefaultTextStyle(
         style: PortText.p,
-        child: PortToastHost(child: child ?? const SizedBox.shrink()),
+        child: TickerMode(
+          enabled: animationsEnabled,
+          child: PortToastHost(child: child ?? const SizedBox.shrink()),
+        ),
       ),
       home: home,
     );

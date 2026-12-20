@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../app/dialog_style.dart';
-import '../../core_abstraction/app_settings_provider.dart';
 import '../../core_abstraction/core_config_provider.dart';
 import '../../core_abstraction/proxy_node.dart';
 import '../../core_abstraction/server_config.dart';
@@ -12,6 +11,7 @@ import '../../l10n/strings.dart';
 import '../../widgets/port_ui/port_ui.dart';
 import 'apply_mj_payload.dart';
 import 'subscription_import.dart';
+import 'subscription_refresh_controller.dart';
 
 /// Небольшой диалог по центру окна для добавления `vless://` ссылки или
 /// подписки — обычный `PortDialog`, а не полноразмерный Sheet: так привычнее
@@ -45,38 +45,24 @@ class _ImportSubscriptionSheetState
 
   Future<void> _submit() async {
     final link = _linkController.text.trim();
-    if (link.isEmpty) return;
+    if (link.isEmpty || _loading) return;
 
     setState(() {
       _loading = true;
       _error = null;
     });
 
-    final autoGroup = ref.read(appSettingsProvider).autoGroupSubscriptions;
-    final result = await importLink(link, autoGroup: autoGroup);
+    final (result: result, refreshed: _) = await ref.read(
+      importServerLinkProvider,
+    )(link);
     if (!mounted) return;
 
     switch (result) {
       case SingleServerImportResult(:final leaf):
         ref.read(coreConfigProvider.notifier).addServers([leaf]);
         Navigator.of(context).pop();
-      case SubscriptionImportResultOk(:final subscription):
-        final existing = findSubscriptionByUrl(
-          ref.read(coreConfigProvider).subscriptions,
-          subscription.url,
-        );
-        if (existing != null) {
-          final refreshed = await refreshSubscription(
-            existing,
-            autoGroup: autoGroup,
-          );
-          if (!mounted) return;
-          if (refreshed case SubscriptionImportResultOk(:final subscription)) {
-            ref.read(coreConfigProvider.notifier).updateSubscription(subscription);
-          }
-        } else {
-          ref.read(coreConfigProvider.notifier).addSubscription(subscription);
-        }
+      case SubscriptionImportResultOk(:final skipped):
+        _showSkipped(skipped.length);
         Navigator.of(context).pop();
       case MjImportResultOk(:final payload):
         applyMjPayload(ref, payload);
@@ -89,6 +75,14 @@ class _ImportSubscriptionSheetState
     }
   }
 
+  void _showSkipped(int count) {
+    if (count > 0) {
+      PortToaster.of(
+        context,
+      ).show(PortToast(title: Text(S.subscriptionSkipped(count))));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return PortDialog(
@@ -96,9 +90,7 @@ class _ImportSubscriptionSheetState
       description: Text(S.subscriptionOrVlessLinkDescription),
       actions: [
         PortButton.outline(
-          onPressed: _loading
-              ? null
-              : () => showManualVlessDialog(context),
+          onPressed: _loading ? null : () => showManualVlessDialog(context),
           child: const Text('VLESS вручную'),
         ),
         PortButton(
@@ -123,9 +115,7 @@ class _ImportSubscriptionSheetState
               const SizedBox(height: 10),
               Text(
                 _error!,
-                style: PortText.muted.copyWith(
-                  color: const Color(0xFFF87171),
-                ),
+                style: PortText.muted.copyWith(color: const Color(0xFFF87171)),
               ),
             ],
           ],
@@ -136,10 +126,7 @@ class _ImportSubscriptionSheetState
 }
 
 /// Показывает диалог добавления сервера по центру окна.
-Future<void> showAddServerDialog(
-  BuildContext context, {
-  String? initialLink,
-}) {
+Future<void> showAddServerDialog(BuildContext context, {String? initialLink}) {
   return showPortDialog(
     context: context,
     barrierColor: dialogBarrierColor,
@@ -214,7 +201,8 @@ class _ManualVlessDialogState extends ConsumerState<ManualVlessDialog> {
       variants: [
         ConnectionVariant(
           id: id.v4(),
-          label: '${_network.name.toUpperCase()} ${_security.name.toUpperCase()}',
+          label:
+              '${_network.name.toUpperCase()} ${_security.name.toUpperCase()}',
           config: config,
         ),
       ],
@@ -227,9 +215,7 @@ class _ManualVlessDialogState extends ConsumerState<ManualVlessDialog> {
   Widget build(BuildContext context) => PortDialog(
     title: const Text('VLESS вручную'),
     description: const Text('Без ссылки — просто заполните поля сервера.'),
-    actions: [
-      PortButton(onPressed: _save, child: const Text('Добавить')),
-    ],
+    actions: [PortButton(onPressed: _save, child: const Text('Добавить'))],
     child: SizedBox(
       width: 420,
       child: Column(
@@ -262,10 +248,22 @@ class _ManualVlessDialogState extends ConsumerState<ManualVlessDialog> {
               if (v != null) setState(() => _network = v);
             },
             options: [
-              PortSelectOption(value: VlessNetwork.tcp, child: const Text('TCP')),
-              PortSelectOption(value: VlessNetwork.ws, child: const Text('WebSocket')),
-              PortSelectOption(value: VlessNetwork.grpc, child: const Text('gRPC')),
-              PortSelectOption(value: VlessNetwork.xhttp, child: const Text('XHTTP')),
+              PortSelectOption(
+                value: VlessNetwork.tcp,
+                child: const Text('TCP'),
+              ),
+              PortSelectOption(
+                value: VlessNetwork.ws,
+                child: const Text('WebSocket'),
+              ),
+              PortSelectOption(
+                value: VlessNetwork.grpc,
+                child: const Text('gRPC'),
+              ),
+              PortSelectOption(
+                value: VlessNetwork.xhttp,
+                child: const Text('XHTTP'),
+              ),
             ],
             selectedOptionBuilder: (_, v) => Text(v.name.toUpperCase()),
           ),
@@ -278,9 +276,18 @@ class _ManualVlessDialogState extends ConsumerState<ManualVlessDialog> {
               if (v != null) setState(() => _security = v);
             },
             options: [
-              PortSelectOption(value: VlessSecurity.none, child: const Text('Без TLS')),
-              PortSelectOption(value: VlessSecurity.tls, child: const Text('TLS')),
-              PortSelectOption(value: VlessSecurity.reality, child: const Text('Reality')),
+              PortSelectOption(
+                value: VlessSecurity.none,
+                child: const Text('Без TLS'),
+              ),
+              PortSelectOption(
+                value: VlessSecurity.tls,
+                child: const Text('TLS'),
+              ),
+              PortSelectOption(
+                value: VlessSecurity.reality,
+                child: const Text('Reality'),
+              ),
             ],
             selectedOptionBuilder: (_, v) => Text(v.name.toUpperCase()),
           ),
@@ -292,7 +299,8 @@ class _ManualVlessDialogState extends ConsumerState<ManualVlessDialog> {
             const SizedBox(height: 8),
             PortInput(controller: _shortId, placeholder: 'ShortId (sid)'),
           ],
-          if (_network == VlessNetwork.ws || _network == VlessNetwork.xhttp) ...[
+          if (_network == VlessNetwork.ws ||
+              _network == VlessNetwork.xhttp) ...[
             const SizedBox(height: 8),
             PortInput(controller: _path, placeholder: 'Path'),
           ],

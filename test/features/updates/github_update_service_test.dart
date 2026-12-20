@@ -246,6 +246,25 @@ void main() {
     },
   );
 
+  test('rejects a linked installer even if its contents match', () async {
+    final service = GitHubUpdateService(
+      client: MockClient(
+        (_) async => http.Response.bytes(fixtureInstaller, 200),
+      ),
+    );
+    addTearDown(service.close);
+    final update = await service.download(
+      release: downloadableFixture(),
+      directory: directory,
+    );
+    final original = await update.file.rename('${directory.path}/original.exe');
+    await Link(update.file.path).create(original.path);
+    await expectLater(
+      service.verifyDownloaded(update),
+      throwsA(updateFailure(UpdateFailure.storage)),
+    );
+  }, skip: Platform.isWindows);
+
   test('re-checks a completed file before installation', () async {
     final service = GitHubUpdateService(
       client: MockClient(

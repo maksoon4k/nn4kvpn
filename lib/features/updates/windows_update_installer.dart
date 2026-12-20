@@ -18,6 +18,10 @@ class WindowsUpdateInstaller implements UpdateInstaller {
 
   @override
   Future<void> validate(DownloadedUpdate update) async {
+    await _verifiedInstaller(update);
+  }
+
+  Future<File> _verifiedInstaller(DownloadedUpdate update) async {
     if (!Platform.isWindows) {
       throw const UpdateException(UpdateFailure.unsupportedPlatform);
     }
@@ -26,7 +30,7 @@ class WindowsUpdateInstaller implements UpdateInstaller {
     if (isRunningElevated()) {
       throw const UpdateException(UpdateFailure.elevated);
     }
-    await service.verifyDownloaded(update);
+    return service.verifiedInstallerFile(update);
   }
 
   @override
@@ -34,14 +38,14 @@ class WindowsUpdateInstaller implements UpdateInstaller {
     DownloadedUpdate update, {
     bool Function()? shouldLaunch,
   }) async {
-    await validate(update);
+    final installer = await _verifiedInstaller(update);
     // Re-check cancellation/consent after hashing and immediately before the
     // process is started. There must be no await between this guard and start.
     if (shouldLaunch != null && !shouldLaunch()) return false;
     final installDirectory = File(Platform.resolvedExecutable).parent.path;
     try {
       await Process.start(
-        update.file.path,
+        installer.path,
         [
           '/VERYSILENT',
           '/SUPPRESSMSGBOXES',

@@ -19,6 +19,7 @@ import 'server_row.dart';
 /// панели).
 class ProxyTreeList extends ConsumerWidget {
   final List<ProxyNode> nodes;
+  final bool asSliver;
   final int depth;
   final String? selectedLeafId;
   final ValueChanged<String> onSelectLeaf;
@@ -73,6 +74,7 @@ class ProxyTreeList extends ConsumerWidget {
   const ProxyTreeList({
     super.key,
     required this.nodes,
+    this.asSliver = false,
     this.depth = 0,
     required this.selectedLeafId,
     required this.onSelectLeaf,
@@ -100,152 +102,171 @@ class ProxyTreeList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final expanded = ref.watch(expandedNodesProvider);
     final toggle = ref.read(expandedNodesProvider.notifier).toggle;
-    // Родитель для операций "переставить перед этим узлом"/"добавить в
-    // конец" на ЭТОМ уровне рекурсии — id группы-владельца `nodes`, либо
-    // standalone-список, если владельца-группы нет вообще.
-    final ownParentId = parentGroupId ?? standaloneParentId;
+    final rows = <_TreeRow>[];
+    void visit(
+      List<ProxyNode> siblings,
+      String? parent,
+      int level,
+      List<String> ancestors,
+    ) {
+      for (final (index, node) in siblings.indexed) {
+        rows.add((
+          node: node,
+          parent: parent,
+          depth: level,
+          ancestors: ancestors,
+          siblings: siblings,
+          index: index,
+        ));
+        if (node is ServerGroup && expanded.contains(node.id)) {
+          visit(node.children, node.id, level + 1, [...ancestors, node.id]);
+        }
+      }
+      if (onReorder != null) {
+        rows.add((
+          node: null,
+          parent: parent,
+          depth: level,
+          ancestors: ancestors,
+          siblings: siblings,
+          index: siblings.length,
+        ));
+      }
+    }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final node in nodes)
-          switch (node) {
-            ServerGroup group => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _dragWrap(
-                  nodeId: group.id,
-                  feedbackLabel: group.name,
-                  feedbackIcon: group.icon,
-                  // Дроп на строку группы = переместить внутрь неё (в
-                  // конец) — переставить группу саму на этом уровне можно,
-                  // бросив её на соседний лист или в конец списка.
-                  onAccept: (draggedId) =>
-                      onReorder!(draggedId, group.id, group.children.length),
-                  child: _GroupRow(
-                    group: group,
-                    depth: depth,
-                    expanded: expanded.contains(group.id),
-                    onTap: () => toggle(group.id),
-                    onPing:
-                        onPingGroup == null ||
-                            flattenLeaves(group.children).isEmpty
-                        ? null
-                        : () => onPingGroup!(flattenLeaves(group.children)),
-                    pinging: flattenLeaves(
-                      group.children,
-                    ).any((leaf) => pingingLeafIds.contains(leaf.id)),
-                    onRename: onRenameGroup == null
-                        ? null
-                        : () => onRenameGroup!(group.id),
-                    onRemove: onRemoveGroup == null
-                        ? null
-                        : () => onRemoveGroup!(group.id),
-                  ),
-                ),
-                if (expanded.contains(group.id))
-                  ProxyTreeList(
-                    nodes: group.children,
-                    depth: depth + 1,
-                    selectedLeafId: selectedLeafId,
-                    onSelectLeaf: onSelectLeaf,
-                    onSelectVariant: onSelectVariant,
-                    onHideLeaf: onHideLeaf,
-                    onPingLeaf: onPingLeaf,
-                    onPingGroup: onPingGroup,
-                    onRenameLeaf: onRenameLeaf,
-                    onDuplicateLeaf: onDuplicateLeaf,
-                    onDeleteLeaf: onDeleteLeaf,
-                    onSetLeafIcon: onSetLeafIcon,
-                    onSetLeafIconFile: onSetLeafIconFile,
-                    onClearLeafIcon: onClearLeafIcon,
-                    onRenameGroup: onRenameGroup,
-                    onRemoveGroup: onRemoveGroup,
-                    latencyForLeaf: latencyForLeaf,
-                    pingingLeafIds: pingingLeafIds,
-                    parentGroupId: group.id,
-                    ancestorGroupIds: [...ancestorGroupIds, group.id],
-                    onSelectAuto: onSelectAuto,
-                    onReorder: onReorder,
-                  ),
-              ],
-            ),
-            AutoSelectMarker marker =>
-              onSelectAuto == null || parentGroupId == null
-                  ? const SizedBox.shrink()
-                  : _AutoRow(
-                      marker: marker,
-                      depth: depth,
-                      onTap: () =>
-                          onSelectAuto!(parentGroupId!, flattenLeaves(nodes)),
-                    ),
-            ServerLeaf leaf => Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _dragWrap(
-                    nodeId: leaf.id,
-                    feedbackLabel: leaf.name,
-                    feedbackIcon: leaf.icon,
-                    // Дроп на строку сервера = встать перед ним на этом же
-                    // уровне.
-                    onAccept: (draggedId) =>
-                        onReorder!(draggedId, ownParentId, nodes.indexOf(leaf)),
-                    child: ServerRow(
-                      leaf: leaf,
-                      depth: depth,
-                      selected: leaf.id == selectedLeafId,
-                      expanded: expanded.contains(leaf.id),
-                      onSelect: () => onSelectLeaf(leaf.id),
-                      onToggleExpand: () => toggle(leaf.id),
-                      onHide: onHideLeaf == null
-                          ? null
-                          : () => onHideLeaf!(leaf.id),
-                      latencyMs: latencyForLeaf?.call(leaf.id),
-                      pinging: pingingLeafIds.contains(leaf.id),
-                      onPing: onPingLeaf == null
-                          ? null
-                          : () => onPingLeaf!(leaf.id),
-                      onRename: onRenameLeaf == null
-                          ? null
-                          : () => onRenameLeaf!(leaf.id),
-                      onDuplicate: onDuplicateLeaf == null
-                          ? null
-                          : () => onDuplicateLeaf!(leaf.id),
-                      onDelete: onDeleteLeaf == null
-                          ? null
-                          : () => onDeleteLeaf!(leaf.id),
-                      onSetIcon: onSetLeafIcon == null
-                          ? null
-                          : () => onSetLeafIcon!(leaf.id),
-                      onSetIconFile: onSetLeafIconFile == null
-                          ? null
-                          : () => onSetLeafIconFile!(leaf.id),
-                      onClearIcon: onClearLeafIcon == null
-                          ? null
-                          : () => onClearLeafIcon!(leaf.id),
-                    ),
-                  ),
-                  if (leaf.variants.length > 1 && expanded.contains(leaf.id))
-                    for (final variant in leaf.variants)
-                      VariantRow(
-                        variant: variant,
-                        depth: depth + 1,
-                        active: variant.id == leaf.activeVariant?.id,
-                        onTap: () => onSelectVariant(leaf.id, variant.id),
-                      ),
-                ],
-              ),
-            ),
-          },
-        if (onReorder != null)
-          _TrailingDropZone(
-            onWillAccept: (draggedId) => !ancestorGroupIds.contains(draggedId),
-            onAccept: (draggedId) =>
-                onReorder!(draggedId, ownParentId, nodes.length),
+    visit(nodes, parentGroupId, depth, ancestorGroupIds);
+
+    Widget buildRow(_TreeRow row) {
+      final node = row.node;
+      final depth = row.depth;
+      final parent = row.parent;
+      final ownParentId = parent ?? standaloneParentId;
+      if (node == null) {
+        return _TrailingDropZone(
+          onWillAccept: (id) => !row.ancestors.contains(id),
+          onAccept: (id) => onReorder!(id, ownParentId, row.index),
+        );
+      }
+      return switch (node) {
+        ServerGroup group => _dragWrap(
+          nodeId: group.id,
+          ancestors: row.ancestors,
+          feedbackLabel: group.name,
+          feedbackIcon: group.icon,
+          // Дроп на строку группы = переместить внутрь неё (в
+          // конец) — переставить группу саму на этом уровне можно,
+          // бросив её на соседний лист или в конец списка.
+          onAccept: (draggedId) =>
+              onReorder!(draggedId, group.id, group.children.length),
+          child: _GroupRow(
+            group: group,
+            depth: depth,
+            expanded: expanded.contains(group.id),
+            onTap: () => toggle(group.id),
+            onPing: onPingGroup == null || flattenLeaves(group.children).isEmpty
+                ? null
+                : () => onPingGroup!(flattenLeaves(group.children)),
+            pinging:
+                pingingLeafIds.isNotEmpty &&
+                flattenLeaves(
+                  group.children,
+                ).any((leaf) => pingingLeafIds.contains(leaf.id)),
+            onRename: onRenameGroup == null
+                ? null
+                : () => onRenameGroup!(group.id),
+            onRemove: onRemoveGroup == null
+                ? null
+                : () => onRemoveGroup!(group.id),
           ),
-      ],
+        ),
+        AutoSelectMarker marker =>
+          onSelectAuto == null || parent == null
+              ? const SizedBox.shrink()
+              : _AutoRow(
+                  marker: marker,
+                  depth: depth,
+                  onTap: () =>
+                      onSelectAuto!(parent, flattenLeaves(row.siblings)),
+                ),
+        ServerLeaf leaf => Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _dragWrap(
+                nodeId: leaf.id,
+                ancestors: row.ancestors,
+                feedbackLabel: leaf.name,
+                feedbackIcon: leaf.icon,
+                // Дроп на строку сервера = встать перед ним на этом же
+                // уровне.
+                onAccept: (draggedId) =>
+                    onReorder!(draggedId, ownParentId, row.index),
+                child: ServerRow(
+                  leaf: leaf,
+                  depth: depth,
+                  selected: leaf.id == selectedLeafId,
+                  expanded: expanded.contains(leaf.id),
+                  onSelect: () => onSelectLeaf(leaf.id),
+                  onToggleExpand: () => toggle(leaf.id),
+                  onHide: onHideLeaf == null
+                      ? null
+                      : () => onHideLeaf!(leaf.id),
+                  latencyMs: latencyForLeaf?.call(leaf.id),
+                  pinging: pingingLeafIds.contains(leaf.id),
+                  onPing: onPingLeaf == null
+                      ? null
+                      : () => onPingLeaf!(leaf.id),
+                  onRename: onRenameLeaf == null
+                      ? null
+                      : () => onRenameLeaf!(leaf.id),
+                  onDuplicate: onDuplicateLeaf == null
+                      ? null
+                      : () => onDuplicateLeaf!(leaf.id),
+                  onDelete: onDeleteLeaf == null
+                      ? null
+                      : () => onDeleteLeaf!(leaf.id),
+                  onSetIcon: onSetLeafIcon == null
+                      ? null
+                      : () => onSetLeafIcon!(leaf.id),
+                  onSetIconFile: onSetLeafIconFile == null
+                      ? null
+                      : () => onSetLeafIconFile!(leaf.id),
+                  onClearIcon: onClearLeafIcon == null
+                      ? null
+                      : () => onClearLeafIcon!(leaf.id),
+                ),
+              ),
+              if (leaf.variants.length > 1 && expanded.contains(leaf.id))
+                for (final variant in leaf.variants)
+                  VariantRow(
+                    variant: variant,
+                    depth: depth + 1,
+                    active: variant.id == leaf.activeVariant?.id,
+                    onTap: () => onSelectVariant(leaf.id, variant.id),
+                  ),
+            ],
+          ),
+        ),
+      };
+    }
+
+    if (!asSliver) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: rows.map(buildRow).toList(),
+      );
+    }
+    ValueKey<(bool, String?)> keyFor(_TreeRow row) =>
+        ValueKey((row.node != null, row.node?.id ?? row.parent));
+    final indices = {
+      for (final (index, row) in rows.indexed) keyFor(row): index,
+    };
+    return SliverList.builder(
+      itemCount: rows.length,
+      findChildIndexCallback: (key) => indices[key],
+      itemBuilder: (_, index) =>
+          KeyedSubtree(key: keyFor(rows[index]), child: buildRow(rows[index])),
     );
   }
 
@@ -253,6 +274,7 @@ class ProxyTreeList extends ConsumerWidget {
   /// задан — иначе возвращает [child] как есть (перетаскивание выключено).
   Widget _dragWrap({
     required String nodeId,
+    required List<String> ancestors,
     required String feedbackLabel,
     required String? feedbackIcon,
     required void Function(String draggedId) onAccept,
@@ -267,7 +289,7 @@ class ProxyTreeList extends ConsumerWidget {
       // сама группа этого узла, если nodeId — id группы: см.
       // ancestorGroupIds в конструкторе ProxyTreeList).
       onWillAcceptWithDetails: (details) =>
-          details.data != nodeId && !ancestorGroupIds.contains(details.data),
+          details.data != nodeId && !ancestors.contains(details.data),
       onAcceptWithDetails: (details) => onAccept(details.data),
       builder: (context, candidateData, rejectedData) {
         final hovering = candidateData.isNotEmpty;
@@ -306,6 +328,15 @@ class ProxyTreeList extends ConsumerWidget {
     );
   }
 }
+
+typedef _TreeRow = ({
+  ProxyNode? node,
+  String? parent,
+  int depth,
+  List<String> ancestors,
+  List<ProxyNode> siblings,
+  int index,
+});
 
 /// Полоса-приёмник в конце списка узлов одного уровня — дроп на неё
 /// добавляет перетаскиваемый узел последним элементом этого уровня.

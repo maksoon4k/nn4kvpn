@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -113,7 +114,8 @@ Future<void> _downloadTo(
   if (response.bodyBytes.isEmpty) {
     throw HttpException('Пустой ответ при скачивании geo-базы');
   }
-  if (validate(response.bodyBytes).isEmpty) {
+  final bytes = response.bodyBytes;
+  if (!await _hasEntries(bytes, validate)) {
     throw const FormatException('Geo-база не содержит записей');
   }
   final staging = await Directory(
@@ -121,9 +123,14 @@ Future<void> _downloadTo(
   ).createTemp('.geo-download-');
   try {
     final tmp = File('${staging.path}${Platform.pathSeparator}data');
-    await tmp.writeAsBytes(response.bodyBytes);
+    await tmp.writeAsBytes(bytes);
     await tmp.rename(path);
   } finally {
     await staging.delete(recursive: true);
   }
 }
+
+Future<bool> _hasEntries(
+  Uint8List bytes,
+  List<Object> Function(Uint8List) validate,
+) => Isolate.run(() => validate(bytes).isNotEmpty);

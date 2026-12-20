@@ -27,7 +27,11 @@ class GlobeMarker {
   final double lon;
   final Widget label;
 
-  const GlobeMarker({required this.lat, required this.lon, required this.label});
+  const GlobeMarker({
+    required this.lat,
+    required this.lon,
+    required this.label,
+  });
 }
 
 /// Вращаемый точечный глобус в духе cobe (https://cobe.vercel.app) —
@@ -89,7 +93,7 @@ class _SphereGlobeState extends State<SphereGlobe>
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker(_onTick)..start();
+    _ticker = createTicker(_onTick);
     _loadLandMask().then((mask) {
       if (!mounted) return;
       setState(() {
@@ -99,13 +103,40 @@ class _SphereGlobeState extends State<SphereGlobe>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncTicker();
+  }
+
+  @override
+  void didUpdateWidget(covariant SphereGlobe oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncTicker();
+  }
+
+  void _syncTicker() {
+    final animate =
+        widget.autoRotate &&
+        TickerMode.valuesOf(context).enabled &&
+        !(MediaQuery.maybeOf(context)?.disableAnimations ?? false);
+    if (animate && !_ticker.isActive) {
+      _lastElapsed = Duration.zero;
+      _ticker.start();
+    } else if (!animate) {
+      _ticker.stop();
+    }
+  }
+
+  @override
   void dispose() {
     _ticker.dispose();
     super.dispose();
   }
 
   void _onTick(Duration elapsed) {
-    final dt = (elapsed - _lastElapsed).inMicroseconds / 1e6;
+    final delta = elapsed - _lastElapsed;
+    if (delta < const Duration(milliseconds: 32)) return;
+    final dt = min(delta.inMicroseconds, 100000) / 1e6;
     _lastElapsed = elapsed;
     if (widget.autoRotate && !_dragging) {
       setState(() => _phi += dt * widget.autoRotateSpeed);
@@ -340,9 +371,7 @@ Future<_LandMask> _loadLandMask() {
     final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
     final frame = await codec.getNextFrame();
     final image = frame.image;
-    final byteData = await image.toByteData(
-      format: ui.ImageByteFormat.rawRgba,
-    );
+    final byteData = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
     return _LandMask(image.width, image.height, byteData!.buffer.asUint8List());
   }();
 }
@@ -394,11 +423,16 @@ class _GlobePainter extends CustomPainter {
     // тонкий обвод по краю, чтобы читался объём шара.
     final highlightOffset = Offset(-radius * 0.32, -radius * 0.32);
     final bodyPaint = Paint()
-      ..shader = ui.Gradient.radial(center + highlightOffset, radius * 1.6, [
-        color.withValues(alpha: 0.16),
-        color.withValues(alpha: 0.05),
-        color.withValues(alpha: 0.0),
-      ], const [0.0, 0.55, 1.0]);
+      ..shader = ui.Gradient.radial(
+        center + highlightOffset,
+        radius * 1.6,
+        [
+          color.withValues(alpha: 0.16),
+          color.withValues(alpha: 0.05),
+          color.withValues(alpha: 0.0),
+        ],
+        const [0.0, 0.55, 1.0],
+      );
     canvas.drawCircle(center, radius, bodyPaint);
 
     final rimPaint = Paint()
@@ -417,8 +451,10 @@ class _GlobePainter extends CustomPainter {
 
       final brightness = ((r.x * lx + r.y * ly + r.z * lz) + 1) / 2;
       final depth = (r.z + 1) / 2;
-      final alpha = ((0.25 + 0.75 * brightness) * (0.35 + 0.65 * depth))
-          .clamp(0.0, 1.0);
+      final alpha = ((0.25 + 0.75 * brightness) * (0.35 + 0.65 * depth)).clamp(
+        0.0,
+        1.0,
+      );
       final dotRadius = 1.0 + 0.7 * depth;
 
       paint.color = color.withValues(alpha: alpha);

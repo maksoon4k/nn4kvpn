@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,18 +48,20 @@ final aboutInfoProvider = FutureProvider<AboutInfo>((ref) async {
     builtAt = null;
   }
 
-  final versions = await Future.wait([
-    _coreVersion(
-      Platform.isMacOS
-          ? defaultMacosXrayExecutablePath()
-          : defaultXrayExecutablePath(),
-    ),
-    _coreVersion(
-      Platform.isMacOS
-          ? defaultMacosSingBoxExecutablePath()
-          : defaultSingBoxExecutablePath(),
-    ),
-  ]);
+  final versions = Platform.isWindows || Platform.isMacOS
+      ? await Future.wait([
+          _coreVersion(
+            Platform.isMacOS
+                ? defaultMacosXrayExecutablePath()
+                : defaultXrayExecutablePath(),
+          ),
+          _coreVersion(
+            Platform.isMacOS
+                ? defaultMacosSingBoxExecutablePath()
+                : defaultSingBoxExecutablePath(),
+          ),
+        ])
+      : const <String?>[null, null];
 
   return AboutInfo(
     appVersion: packageInfo.version,
@@ -69,11 +73,44 @@ final aboutInfoProvider = FutureProvider<AboutInfo>((ref) async {
 });
 
 Future<String?> _coreVersion(String executablePath) async {
+  Process? process;
   try {
-    final result = await Process.run(executablePath, ['version']);
-    if (result.exitCode != 0) return null;
-    return parseCoreVersion(result.stdout as String);
+    // These are fixed app-bundle paths, with no executable lookup in PATH.
+    if (await FileSystemEntity.type(executablePath, followLinks: false) !=
+        FileSystemEntityType.file) {
+      return null;
+    }
+    process = await Process.start(executablePath, const [
+      'version',
+    ], runInShell: false);
+    final output = <int>[];
+    Future<void> readOutput() async {
+      await for (final bytes in process!.stdout) {
+        if (output.length + bytes.length > 16 * 1024) {
+          throw const FormatException('Unexpected core version output');
+        }
+        output.addAll(bytes);
+      }
+    }
+
+    final exitCode = process.exitCode;
+    await Future.wait<void>([
+      readOutput(),
+      process.stderr.drain<void>(),
+      exitCode.then<void>((_) {}),
+    ], eagerError: true).timeout(const Duration(seconds: 3));
+    return await exitCode == 0
+        ? parseCoreVersion(utf8.decode(output, allowMalformed: true))
+        : null;
   } on ProcessException {
+    return null;
+  } on FileSystemException {
+    return null;
+  } on TimeoutException {
+    process?.kill(ProcessSignal.sigkill);
+    return null;
+  } on FormatException {
+    process?.kill(ProcessSignal.sigkill);
     return null;
   }
 }

@@ -7,19 +7,19 @@ import 'import_result.dart';
 
 const _uuid = Uuid();
 
-/// Импортированные серверы с одинаковым [VlessConfig.address] — это один
-/// физический сервер с несколькими вариантами подключения (разные
-/// транспорты/security), а не разные серверы: панели часто отдают такие
-/// варианты отдельными записями с суффиксом в remarks вроде
-/// "Germany 1 (xhttp)". Группируем по адресу в один [ServerLeaf] — см.
-/// PLAN.md, "Несколько инбаундов на одном сервере".
+/// Groups transport variants of the same named server. A shared IP or CDN
+/// hostname can serve unrelated profiles and must not hide their names.
 List<ServerLeaf> importedServersToLeaves(List<ImportedServer> servers) {
-  final byAddress = <String, List<ImportedServer>>{};
+  final groups = <(String, String), List<ImportedServer>>{};
   for (final server in servers) {
-    byAddress.putIfAbsent(server.config.address, () => []).add(server);
+    final derived = deriveServerIcon(server.name);
+    final name = _stripVariantSuffix(derived.name);
+    groups
+        .putIfAbsent((server.config.address.toLowerCase(), name), () => [])
+        .add(server);
   }
 
-  return byAddress.values.map((group) {
+  return groups.values.map((group) {
     final derived = deriveServerIcon(group.first.name);
     final leafName = _stripVariantSuffix(derived.name);
 
@@ -46,9 +46,13 @@ List<ServerLeaf> importedServersToLeaves(List<ImportedServer> servers) {
   }).toList();
 }
 
-final _variantSuffix = RegExp(r'\s*\([^)]*\)\s*$');
+final _variantSuffix = RegExp(
+  r'\s*\((?:tcp|raw|ws|websocket|grpc|xhttp|splithttp|h2)(?:[ -]+(?:tls|reality))?\)\s*$',
+  caseSensitive: false,
+);
 
-String _stripVariantSuffix(String name) => name.replaceFirst(_variantSuffix, '');
+String _stripVariantSuffix(String name) =>
+    name.replaceFirst(_variantSuffix, '');
 
 String _variantLabel(ServerConfig config) => switch (config) {
   VlessConfig config => _vlessVariantLabel(config),
@@ -61,8 +65,16 @@ String _variantLabel(ServerConfig config) => switch (config) {
       TransportNetwork.grpc => 'VMess gRPC',
       TransportNetwork.h2 => 'VMess H2',
     }}${config.tls ? ' TLS' : ''}',
-  TrojanConfig config => 'Trojan${config.tls ? ' TLS' : ''}',
+  TrojanConfig config =>
+    '${switch (config.network) {
+      TransportNetwork.tcp => 'Trojan',
+      TransportNetwork.ws => 'Trojan WS',
+      TransportNetwork.grpc => 'Trojan gRPC',
+      TransportNetwork.h2 => 'Trojan H2',
+    }}${config.tls ? ' TLS' : ''}',
   ShadowsocksConfig config => 'Shadowsocks (${config.method})',
+  ForwardProxyConfig config =>
+    config.socks ? 'SOCKS5' : 'HTTP CONNECT${config.tls ? ' TLS' : ''}',
 };
 
 String _vlessVariantLabel(VlessConfig config) {

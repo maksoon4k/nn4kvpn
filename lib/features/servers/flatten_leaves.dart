@@ -6,16 +6,18 @@ import '../../core_abstraction/proxy_node.dart';
 /// будущее развитие UI).
 List<ServerLeaf> flattenLeaves(List<ProxyNode> nodes) {
   final result = <ServerLeaf>[];
-  for (final node in nodes) {
+  void visit(ProxyNode node) {
     switch (node) {
       case ServerLeaf leaf:
         result.add(leaf);
       case AutoSelectMarker():
         break;
       case ServerGroup group:
-        result.addAll(flattenLeaves(group.children));
+        group.children.forEach(visit);
     }
   }
+
+  nodes.forEach(visit);
   return result;
 }
 

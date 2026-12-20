@@ -50,10 +50,12 @@ void main() {
         const ServerGroup(
           id: 'group-1',
           name: 'Basic',
+          iconPath: 'remote-group-reference.png',
           children: [
             ServerLeaf(
               id: 'leaf-1',
               name: 'Finland 1',
+              iconPath: 'remote-leaf-reference.png',
               variants: [
                 ConnectionVariant(
                   id: 'variant-1',
@@ -76,7 +78,9 @@ void main() {
     expect(payload, isA<MjNodesPayload>());
     final nodes = (payload as MjNodesPayload).nodes;
     expect(nodes, hasLength(1));
-    expect(nodes.single, isA<ServerGroup>());
+    final group = nodes.single as ServerGroup;
+    expect(group.iconPath, isNull);
+    expect((group.children.single as ServerLeaf).iconPath, isNull);
   });
 
   test('rejects unknown schemaVersion', () {
@@ -111,10 +115,7 @@ void main() {
       isTrue,
     );
     expect(
-      MjPayload.looksLikePayload({
-        'remarks': 'Germany 1',
-        'outbounds': [],
-      }),
+      MjPayload.looksLikePayload({'remarks': 'Germany 1', 'outbounds': []}),
       isFalse,
     );
   });

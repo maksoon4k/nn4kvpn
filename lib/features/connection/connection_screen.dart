@@ -31,7 +31,7 @@ import '../servers/flatten_leaves.dart';
 import '../servers/selected_server_provider.dart';
 import '../servers/server_icon.dart';
 import '../servers/server_list_panel.dart';
-import '../servers/subscription_import.dart';
+import '../servers/subscription_refresh_controller.dart';
 import 'connect_panel.dart';
 import 'connection_controller.dart';
 import 'parody_tools_menu.dart';
@@ -85,12 +85,12 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
   /// либо подключится к тому, что через мгновение пропадёт. Прогрев
   /// geoip/geosite (включая rule-set'ы, трек 21) — тоже до автоконнекта,
   /// иначе первое TUN-подключение всё равно тормозит на ленивой конвертации.
-  /// `_pingAllOnStartup()` не трогает дерево/выбор — безопасно не ждать.
+  /// Автопинг использует уже обновлённое дерево и выполняется в фоне.
   Future<void> _runStartupSequence() async {
     if (!mounted || !widget.allowStartupActions) return;
-    _pingAllOnStartup();
     await _autoRefreshSubscriptions();
     if (!mounted) return;
+    _pingAllOnStartup();
     await _ensureGeoAssets();
     if (!mounted) return;
     await _autoConnectOnStartup();
@@ -103,20 +103,16 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
   }
 
   Future<void> _autoRefreshSubscriptions() async {
-    final subscriptions = ref
+    final ids = ref
         .read(coreConfigProvider)
         .subscriptions
-        .where((s) => s.autoRefreshOnStartup);
-    final autoGroup = ref.read(appSettingsProvider).autoGroupSubscriptions;
-    for (final subscription in subscriptions) {
-      final result = await refreshSubscription(
-        subscription,
-        autoGroup: autoGroup,
-      );
+        .where((subscription) => subscription.autoRefreshOnStartup)
+        .map((subscription) => subscription.id)
+        .toList();
+    final refresh = ref.read(subscriptionRefreshProvider.notifier);
+    for (final id in ids) {
+      await refresh.refresh(id);
       if (!mounted) return;
-      if (result case SubscriptionImportResultOk(:final subscription)) {
-        ref.read(coreConfigProvider.notifier).updateSubscription(subscription);
-      }
     }
   }
 
@@ -421,11 +417,7 @@ class _ConnectionScreenState extends ConsumerState<ConnectionScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ServerIcon(
-                  icon: leaf.icon,
-                  iconPath: leaf.iconPath,
-                  size: 16,
-                ),
+                ServerIcon(icon: leaf.icon, iconPath: leaf.iconPath, size: 16),
                 const SizedBox(width: 6),
                 Text(leaf.name, style: PortText.small),
               ],

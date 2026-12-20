@@ -20,7 +20,8 @@ TransportNetwork _network(String? value) => switch (value?.toLowerCase()) {
   'ws' || 'websocket' => TransportNetwork.ws,
   'grpc' => TransportNetwork.grpc,
   'h2' || 'http/2' => TransportNetwork.h2,
-  _ => TransportNetwork.tcp,
+  null || '' || 'tcp' || 'raw' => TransportNetwork.tcp,
+  _ => throw const PopularLinkFormatException('Неподдерживаемый транспорт'),
 };
 
 Map<String, dynamic>? _jsonMap(String? raw) {
@@ -33,7 +34,9 @@ Map<String, dynamic>? _jsonMap(String? raw) {
 ParsedPopularLink parseVmessLink(String link) {
   final raw = link.trim();
   if (!raw.startsWith('vmess://')) {
-    throw const PopularLinkFormatException('Ссылка должна начинаться с vmess://');
+    throw const PopularLinkFormatException(
+      'Ссылка должна начинаться с vmess://',
+    );
   }
   final body = raw.substring('vmess://'.length);
   // Классический формат — base64 JSON.
@@ -49,7 +52,7 @@ ParsedPopularLink parseVmessLink(String link) {
         throw const PopularLinkFormatException('В VMess JSON нет add/port/id');
       }
       final portNum = port is int ? port : int.tryParse(port.toString());
-      if (portNum == null) {
+      if (portNum == null || portNum < 1 || portNum > 65535) {
         throw const PopularLinkFormatException('Неверный порт VMess');
       }
       final tls = json['tls'] == 'tls' || json['tls'] == true;
@@ -73,13 +76,15 @@ ParsedPopularLink parseVmessLink(String link) {
           allowInsecure: json['allowInsecure'] == true,
         ),
       );
-    } on FormatException catch (e) {
-      throw PopularLinkFormatException('Неверный VMess JSON: $e');
+    } on FormatException {
+      throw const PopularLinkFormatException('Неверный VMess JSON');
+    } on TypeError {
+      throw const PopularLinkFormatException('Неверные параметры VMess JSON');
     }
   }
   // Современный формат — uuid@host:port?params#name
   final uri = Uri.tryParse(raw);
-  if (uri == null || uri.host.isEmpty || uri.port == 0) {
+  if (uri == null || uri.host.isEmpty || uri.port < 1 || uri.port > 65535) {
     throw const PopularLinkFormatException('Неверная VMess ссылка');
   }
   final params = uri.queryParameters;
@@ -110,10 +115,16 @@ ParsedPopularLink parseVmessLink(String link) {
 ParsedPopularLink parseTrojanLink(String link) {
   final raw = link.trim();
   if (!raw.startsWith('trojan://')) {
-    throw const PopularLinkFormatException('Ссылка должна начинаться с trojan://');
+    throw const PopularLinkFormatException(
+      'Ссылка должна начинаться с trojan://',
+    );
   }
   final uri = Uri.tryParse(raw);
-  if (uri == null || uri.userInfo.isEmpty || uri.host.isEmpty || uri.port == 0) {
+  if (uri == null ||
+      uri.userInfo.isEmpty ||
+      uri.host.isEmpty ||
+      uri.port < 1 ||
+      uri.port > 65535) {
     throw const PopularLinkFormatException('Неверная Trojan ссылка');
   }
   final params = uri.queryParameters;
@@ -152,48 +163,64 @@ ParsedPopularLink parseShadowsocksLink(String link) {
   final body = raw.substring('ss://'.length);
   final fragmentIndex = body.indexOf('#');
   final name = fragmentIndex >= 0
-      ? Uri.decodeComponent(body.substring(fragmentIndex + 1))
+      ? Uri.decodeComponent(
+          Uri.parse('ss:#${body.substring(fragmentIndex + 1)}').fragment,
+        )
       : '';
   final withoutFragment = fragmentIndex >= 0
       ? body.substring(0, fragmentIndex)
       : body;
-
-  String credentials;
-  String host;
-  int port;
-  final atIndex = withoutFragment.lastIndexOf('@');
-  if (atIndex < 0) {
-    // Старый формат: весь userinfo зашифрован base64.
+  final queryIndex = withoutFragment.indexOf('?');
+  if (queryIndex >= 0) {
+    final params = Uri.splitQueryString(
+      withoutFragment.substring(queryIndex + 1),
+    );
+    if (params['plugin']?.isNotEmpty == true) {
+      throw const PopularLinkFormatException(
+        'Плагины Shadowsocks пока не поддерживаются',
+      );
+    }
+  }
+  var authority = queryIndex < 0
+      ? withoutFragment
+      : withoutFragment.substring(0, queryIndex);
+  if (authority.endsWith('/')) {
+    authority = authority.substring(0, authority.length - 1);
+  }
+  if (!authority.contains('@')) {
     try {
-      final decoded = utf8.decode(base64.decode(base64.normalize(withoutFragment)));
-      final colon = decoded.lastIndexOf(':');
-      if (colon < 0) throw const PopularLinkFormatException('Неверная SS ссылка');
-      credentials = decoded.substring(0, colon);
-      host = decoded.substring(colon + 1);
-      final portStart = host.lastIndexOf(':');
-      port = int.parse(host.substring(portStart + 1));
-      host = host.substring(0, portStart);
+      authority = utf8.decode(base64.decode(base64.normalize(authority)));
     } on FormatException {
       throw const PopularLinkFormatException('Неверная SS ссылка (base64)');
     }
+  }
+  final atIndex = authority.lastIndexOf('@');
+  if (atIndex < 1) throw const PopularLinkFormatException('Неверная SS ссылка');
+  final userInfo = authority.substring(0, atIndex);
+  final endpoint = Uri.tryParse('ss://${authority.substring(atIndex + 1)}');
+  if (endpoint == null ||
+      endpoint.host.isEmpty ||
+      endpoint.path.isNotEmpty ||
+      endpoint.port < 1 ||
+      endpoint.port > 65535) {
+    throw const PopularLinkFormatException('В SS ссылке нет хоста/порта');
+  }
+  final host = endpoint.host;
+  final port = endpoint.port;
+  String credentials;
+  if (userInfo.contains(':')) {
+    credentials = queryIndex < 0 && !withoutFragment.contains('@')
+        ? userInfo
+        : Uri.decodeComponent(userInfo);
   } else {
-    final userInfo = withoutFragment.substring(0, atIndex);
-    final hostPort = withoutFragment.substring(atIndex + 1);
-    final colon = hostPort.lastIndexOf(':');
-    if (colon < 0) throw const PopularLinkFormatException('Неверная SS ссылка');
-    host = hostPort.substring(0, colon);
-    port = int.tryParse(hostPort.substring(colon + 1)) ?? 0;
     try {
       credentials = utf8.decode(base64.decode(base64.normalize(userInfo)));
     } on FormatException {
       credentials = Uri.decodeComponent(userInfo);
     }
   }
-  if (host.isEmpty || port == 0) {
-    throw const PopularLinkFormatException('В SS ссылке нет хоста/порта');
-  }
   final separator = credentials.indexOf(':');
-  if (separator < 0) {
+  if (separator < 1 || separator == credentials.length - 1) {
     throw const PopularLinkFormatException('Нет метода и пароля SS');
   }
   return ParsedPopularLink(
@@ -207,11 +234,43 @@ ParsedPopularLink parseShadowsocksLink(String link) {
   );
 }
 
+ParsedPopularLink parseSocksLink(String link) {
+  final uri = Uri.tryParse(link);
+  if (uri == null ||
+      !const {'socks', 'socks5'}.contains(uri.scheme) ||
+      uri.host.isEmpty ||
+      uri.port < 1 ||
+      uri.port > 65535) {
+    throw const PopularLinkFormatException('Неверная ссылка SOCKS5');
+  }
+  final userInfo = uri.userInfo;
+  final separator = userInfo.indexOf(':');
+  return ParsedPopularLink(
+    name: uri.fragment.isEmpty ? uri.host : Uri.decodeComponent(uri.fragment),
+    config: ForwardProxyConfig(
+      address: uri.host,
+      port: uri.port,
+      socks: true,
+      username: userInfo.isEmpty
+          ? null
+          : Uri.decodeComponent(
+              separator < 0 ? userInfo : userInfo.substring(0, separator),
+            ),
+      password: separator < 0
+          ? null
+          : Uri.decodeComponent(userInfo.substring(separator + 1)),
+    ),
+  );
+}
+
 /// Диспетчер по схеме ссылки.
 ParsedPopularLink? tryParsePopularLink(String link) {
   final trimmed = link.trim();
   if (trimmed.startsWith('vmess://')) return parseVmessLink(trimmed);
   if (trimmed.startsWith('trojan://')) return parseTrojanLink(trimmed);
   if (trimmed.startsWith('ss://')) return parseShadowsocksLink(trimmed);
+  if (trimmed.startsWith('socks://') || trimmed.startsWith('socks5://')) {
+    return parseSocksLink(trimmed);
+  }
   return null;
 }

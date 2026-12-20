@@ -108,6 +108,58 @@ List<GeoIpEntry> parseGeoIpDat(Uint8List bytes, {int maxRecords = 2000000}) {
   return entries;
 }
 
+/// The autocomplete index needs only category names. Keep the nested
+/// protobuf messages as byte views and skip domain/CIDR payloads entirely.
+List<String> parseGeoCategoryNames(Uint8List bytes) {
+  final names = <String>{};
+  for (final (name, _) in _geoCategories(bytes)) {
+    names.add(name.toLowerCase());
+  }
+  return names.toList()..sort();
+}
+
+GeoSiteEntry readGeoSiteCategory(Uint8List bytes, String category) =>
+    _parseGeoSite(_categoryBytes(bytes, category), _ParseBudget(2000000));
+
+GeoIpEntry readGeoIpCategory(Uint8List bytes, String category) =>
+    _parseGeoIp(_categoryBytes(bytes, category), _ParseBudget(2000000));
+
+Uint8List _categoryBytes(Uint8List bytes, String category) {
+  final target = category.toLowerCase();
+  for (final (name, payload) in _geoCategories(bytes)) {
+    if (name.toLowerCase() == target) return payload;
+  }
+  throw GeoCategoryNotFoundException(category);
+}
+
+Iterable<(String, Uint8List)> _geoCategories(Uint8List bytes) sync* {
+  final reader = _ProtoReader(bytes);
+  final budget = _ParseBudget(2000000);
+  while (reader.hasMore) {
+    final tag = reader.readTag();
+    if (tag.fieldNumber != 1) {
+      reader.skip(tag.wireType);
+      continue;
+    }
+    budget.take();
+    tag.requireWireType(_WireType.lengthDelimited);
+    final payload = reader.readLengthDelimited();
+    final entry = _ProtoReader(payload);
+    var name = '';
+    while (entry.hasMore) {
+      final field = entry.readTag();
+      if (field.fieldNumber == 1) {
+        field.requireWireType(_WireType.lengthDelimited);
+        name = _utf8(entry.readLengthDelimited());
+      } else {
+        entry.skip(field.wireType);
+      }
+    }
+    if (name.isEmpty) throw const FormatException('Missing geo category');
+    yield (name, payload);
+  }
+}
+
 GeoSiteEntry findGeoSiteCategory(List<GeoSiteEntry> entries, String category) {
   for (final entry in entries) {
     if (entry.countryCode.toLowerCase() == category.toLowerCase()) return entry;

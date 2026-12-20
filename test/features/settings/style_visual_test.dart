@@ -62,17 +62,17 @@ void main() {
           expect(topLeft, 0.0);
       }
     }
-  });
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
 
-  testWidgets('icon style changes the ServerIcon bubble shape', (
-    tester,
-  ) async {
+  testWidgets('icon style changes the ServerIcon bubble shape', (tester) async {
     final radii = <double>{};
     for (final style in IconStyle.values) {
       ServerIconStyle.current = style;
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: ServerIcon(key: ValueKey(style), icon: '🌐')),
+          home: Scaffold(
+            body: ServerIcon(key: ValueKey(style), icon: '🌐'),
+          ),
         ),
       );
       await tester.pump();

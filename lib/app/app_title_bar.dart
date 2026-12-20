@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' show Colors, Icons;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -69,6 +71,8 @@ class _AppTitleBarState extends ConsumerState<AppTitleBar> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
+    final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+    final isMacOS = defaultTargetPlatform == TargetPlatform.macOS;
     final logo = Image.asset(
       'assets/icon.png',
       width: 20,
@@ -82,7 +86,7 @@ class _AppTitleBarState extends ConsumerState<AppTitleBar> with WindowListener {
     // остаются слева поверх окна. Рисовать там же свои лого/кнопки нельзя —
     // логотип сдвинут в центр, а свои min/max/close вообще не нужны, ими и
     // так управляют traffic lights.
-    final titleRow = Platform.isMacOS
+    final titleRow = isMacOS
         ? Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -127,7 +131,7 @@ class _AppTitleBarState extends ConsumerState<AppTitleBar> with WindowListener {
       WindowStyle.compact => 32.0,
       WindowStyle.tablet => 48.0,
       WindowStyle.wide => 44.0,
-      _ => (Platform.isMacOS ? 28.0 : 40.0),
+      _ => (isMacOS ? 28.0 : 40.0),
     };
     final trafficLights = windowStyle == WindowStyle.iphone;
     // Каждый стиль — свой профиль кнопок: форма, ширина и обводка.
@@ -177,12 +181,24 @@ class _AppTitleBarState extends ConsumerState<AppTitleBar> with WindowListener {
         children: [
           // Ширина traffic lights в hidden-режиме — см. Apple HIG, тот же
           // отступ использует сам AppKit под системный трафлайт-кластер.
-          if (Platform.isMacOS) const SizedBox(width: 70),
-          if (trafficLights && Platform.isWindows) ...[
+          if (isMacOS) const SizedBox(width: 70),
+          if (trafficLights && isWindows) ...[
             const SizedBox(width: 8),
-            _TrafficLight(color: const Color(0xFFFF5F57), label: 'Закрыть', onPressed: () => windowManager.close()),
-            _TrafficLight(color: const Color(0xFFFEBC2E), label: 'Свернуть', onPressed: () => windowManager.minimize()),
-            _TrafficLight(color: const Color(0xFF28C840), label: 'Развернуть', onPressed: () => _toggleMaximize()),
+            _TrafficLight(
+              color: const Color(0xFFFF5F57),
+              label: 'Закрыть',
+              onPressed: () => windowManager.close(),
+            ),
+            _TrafficLight(
+              color: const Color(0xFFFEBC2E),
+              label: 'Свернуть',
+              onPressed: () => windowManager.minimize(),
+            ),
+            _TrafficLight(
+              color: const Color(0xFF28C840),
+              label: 'Развернуть',
+              onPressed: () => _toggleMaximize(),
+            ),
             const SizedBox(width: 8),
           ],
           // DragToMoveArea/minimize/maximize/close — окно с рамкой и
@@ -191,7 +207,7 @@ class _AppTitleBarState extends ConsumerState<AppTitleBar> with WindowListener {
           // На Android своя навигация (жест "назад"/системная панель),
           // window_manager там не зарегистрирован вообще.
           Expanded(
-            child: (Platform.isWindows || Platform.isMacOS)
+            child: (isWindows || isMacOS)
                 ? DragToMoveArea(child: titleRow)
                 : titleRow,
           ),
@@ -223,7 +239,7 @@ class _AppTitleBarState extends ConsumerState<AppTitleBar> with WindowListener {
           // Свои min/max/close нужны только на Windows — на macOS это уже
           // делают нативные traffic lights (см. выше). В стиле iPhone
           // рисуем свои «трафик-лайты» слева, как в macOS/iOS.
-          if (Platform.isWindows && !trafficLights) ...[
+          if (isWindows && !trafficLights) ...[
             _TitleBarButton(
               icon: LucideIcons.minus,
               height: barHeight,

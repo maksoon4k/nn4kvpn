@@ -1,87 +1,43 @@
+import 'dart:collection';
+
 import '../../core_abstraction/proxy_node.dart';
+import 'flatten_leaves.dart';
 import 'group_leaves_by_name.dart';
 import 'insert_auto_select_markers.dart';
 
-/// Сопоставляет листья только что скачанного дерева подписки ([newRoot]) со
-/// старым деревом ([oldRoot], тем, что было в [Subscription.root] до
-/// рефреша) — id листьев и вариантов пересоздаются заново при каждом
-/// импорте (см. `import_to_proxy_nodes.dart`, `importedServersToLeaves`),
-/// поэтому единственный стабильный идентификатор физического сервера — это
-/// адрес хоста первого варианта.
-///
-/// **Порядок/группировка сохраняются от [oldRoot]** — в т.ч. ручная
-/// drag-and-drop сортировка (см. ROADMAP.md, трек 6): функция обходит
-/// СТАРОЕ дерево как основу (`_preserveStructure`), для каждого листа
-/// подтягивает свежее содержимое по адресу (`_mergeLeaf` — id/hidden/
-/// selection остаются старыми, variants/routingRules/name/icon берутся
-/// свежими), удаляет серверы, пропавшие из источника, и в конце
-/// дописывает (`_appendNewLeaves`) серверы, которых не было в старом
-/// дереве — в подходящую по имени существующую группу, если такая
-/// нашлась, иначе новой группой/листом в конец. Группировка новых узлов
-/// по имени — та же `groupLeavesByName`, что и при первом импорте.
-///
-/// Если нужно наоборот — отбросить ручную сортировку и пересобрать дерево
-/// заново из источника (кнопка "Сбросить сортировку" в
-/// `subscription_info_panel.dart`) — см. [resetSubscriptionOrder]: имя
-/// группы восстановить из уже сохранённых листьев нельзя (префикс группы
-/// вроде "Basic - " вырезается из remarks и нигде не хранится отдельно от
-/// самой группировки, см. `group_leaves_by_name.dart`), поэтому "сброс"
-/// возможен только вместе с повторной загрузкой подписки с сервера.
+/// Retains the old tree and selection for matched servers. Match by address
+/// and display name first, then use an unambiguous address for renamed servers.
 ProxyNode mergeSubscriptionTree(ProxyNode oldRoot, ProxyNode newRoot) {
-  final newByAddress = <String, ServerLeaf>{};
-  _indexLeaves(newRoot, newByAddress);
+  final freshLeaves = flattenLeaves([newRoot]);
+  final matches = _matchLeaves(flattenLeaves([oldRoot]), freshLeaves);
+  final preserved = _preserveStructure(oldRoot, matches);
+  if (preserved is! ServerGroup) return newRoot;
 
-  final consumed = <String>{};
-  final preserved = _preserveStructure(oldRoot, newByAddress, consumed);
-
-  final newLeaves = [
-    for (final entry in newByAddress.entries)
-      if (!consumed.contains(entry.key)) entry.value,
-  ];
-
-  if (preserved is! ServerGroup) {
-    // Старое дерево целиком осиротело (все серверы пропали из источника) —
-    // сохранять структуру не с чем, берём свежее дерево как есть.
-    return newRoot;
-  }
-  if (newLeaves.isEmpty) return preserved;
-  return _appendNewLeaves(preserved, newLeaves);
+  final consumed = matches.values.toSet();
+  final newLeaves = freshLeaves
+      .where((leaf) => !consumed.contains(leaf))
+      .toList();
+  return newLeaves.isEmpty ? preserved : _appendNewLeaves(preserved, newLeaves);
 }
 
-/// Обходит СТАРОЕ дерево, подтягивая свежее содержимое совпавших по адресу
-/// листьев (см. [_mergeLeaf]); лист без пары в [newByAddress] пропал из
-/// источника — дропается. Группа, где не осталось ничего, кроме
-/// [AutoSelectMarker] (или совсем ничего), тоже дропается — пустая группа
-/// бесполезна (см. `filter_hidden_nodes.dart`, тот же принцип).
 ProxyNode? _preserveStructure(
   ProxyNode node,
-  Map<String, ServerLeaf> newByAddress,
-  Set<String> consumed,
+  Map<ServerLeaf, ServerLeaf> matches,
 ) {
   switch (node) {
     case ServerLeaf leaf:
-      final address = _primaryAddress(leaf);
-      final fresh = address == null ? null : newByAddress[address];
-      if (fresh == null) return null;
-      consumed.add(address!);
-      return _mergeLeaf(leaf, fresh);
+      final fresh = matches[leaf];
+      return fresh == null ? null : _mergeLeaf(leaf, fresh);
     case AutoSelectMarker marker:
       return marker;
     case ServerGroup group:
       final children = <ProxyNode>[];
       for (final child in group.children) {
-        final merged = _preserveStructure(child, newByAddress, consumed);
+        final merged = _preserveStructure(child, matches);
         if (merged != null) children.add(merged);
       }
       if (children.every((c) => c is AutoSelectMarker)) return null;
-      return ServerGroup(
-        id: group.id,
-        name: group.name,
-        icon: group.icon,
-        hidden: group.hidden,
-        strategy: group.strategy,
-        children: children,
-      );
+      return group.copyWith(children: children);
   }
 }
 
@@ -96,24 +52,34 @@ ProxyNode? _preserveStructure(
 /// категории всё равно сгруппируются между собой.
 ServerGroup _appendNewLeaves(ServerGroup root, List<ServerLeaf> newLeaves) {
   final children = List<ProxyNode>.of(root.children);
+  final indices = <String, int>{};
+  for (final (index, child) in children.indexed) {
+    if (child is ServerGroup) indices.putIfAbsent(child.name, () => index);
+  }
+  final additions = <int, List<ServerLeaf>>{};
   final unplaced = <ServerLeaf>[];
-
   for (final leaf in newLeaves) {
-    final existingIndex = children.indexWhere(
-      (c) => c is ServerGroup && leaf.name.startsWith('${c.name} '),
-    );
-    if (existingIndex == -1) {
-      unplaced.add(leaf);
-      continue;
+    int? firstIndex;
+    for (
+      var space = leaf.name.indexOf(' ');
+      space >= 0;
+      space = leaf.name.indexOf(' ', space + 1)
+    ) {
+      final index = indices[leaf.name.substring(0, space)];
+      if (index != null && (firstIndex == null || index < firstIndex)) {
+        firstIndex = index;
+      }
     }
-    final existing = children[existingIndex] as ServerGroup;
-    children[existingIndex] = ServerGroup(
-      id: existing.id,
-      name: existing.name,
-      icon: existing.icon,
-      hidden: existing.hidden,
-      strategy: existing.strategy,
-      children: [...existing.children, leaf],
+    if (firstIndex == null) {
+      unplaced.add(leaf);
+    } else {
+      additions.putIfAbsent(firstIndex, () => []).add(leaf);
+    }
+  }
+  for (final entry in additions.entries) {
+    final existing = children[entry.key] as ServerGroup;
+    children[entry.key] = existing.copyWith(
+      children: [...existing.children, ...entry.value],
     );
   }
 
@@ -121,14 +87,7 @@ ServerGroup _appendNewLeaves(ServerGroup root, List<ServerLeaf> newLeaves) {
     children.add(insertAutoSelectMarkers(newNode));
   }
 
-  return ServerGroup(
-    id: root.id,
-    name: root.name,
-    icon: root.icon,
-    hidden: root.hidden,
-    strategy: root.strategy,
-    children: children,
-  );
+  return root.copyWith(children: children);
 }
 
 /// Пересобирает дерево заново из свежих данных источника ([newRoot]),
@@ -139,52 +98,98 @@ ServerGroup _appendNewLeaves(ServerGroup root, List<ServerLeaf> newLeaves) {
 /// порядок/группировка получаются ровно такими же, как при первом импорте
 /// подписки — см. ROADMAP.md, трек 6, "Сброс сортировки".
 ProxyNode resetSubscriptionOrder(ProxyNode oldRoot, ProxyNode newRoot) {
-  final oldByAddress = <String, ServerLeaf>{};
-  _indexLeaves(oldRoot, oldByAddress);
-  return _merge(newRoot, oldByAddress);
+  final matches = _matchLeaves(
+    flattenLeaves([oldRoot]),
+    flattenLeaves([newRoot]),
+  );
+  final oldByFresh = {
+    for (final match in matches.entries) match.value: match.key,
+  };
+  return _merge(newRoot, oldByFresh);
 }
 
-void _indexLeaves(ProxyNode node, Map<String, ServerLeaf> out) {
-  switch (node) {
-    case ServerLeaf leaf:
-      final address = _primaryAddress(leaf);
-      if (address != null) out[address] = leaf;
-    case AutoSelectMarker():
-      break;
-    case ServerGroup group:
-      for (final child in group.children) {
-        _indexLeaves(child, out);
-      }
+Map<ServerLeaf, ServerLeaf> _matchLeaves(
+  List<ServerLeaf> oldLeaves,
+  List<ServerLeaf> freshLeaves,
+) {
+  final exact = <(String, String), Queue<ServerLeaf>>{};
+  for (final leaf in freshLeaves) {
+    final address = _primaryAddress(leaf);
+    if (address != null) {
+      exact.putIfAbsent((address, leaf.name), Queue.new).add(leaf);
+    }
   }
+
+  final matches = <ServerLeaf, ServerLeaf>{};
+  for (final leaf in oldLeaves) {
+    final address = _primaryAddress(leaf);
+    if (address == null) continue;
+    final candidates = exact[(address, leaf.name)];
+    if (candidates != null && candidates.isNotEmpty) {
+      matches[leaf] = candidates.removeFirst();
+    }
+  }
+
+  final consumed = matches.values.toSet();
+  final freshByAddress = _unmatchedByAddress(freshLeaves, consumed);
+  final oldByAddress = _unmatchedByAddress(oldLeaves, matches.keys.toSet());
+  for (final entry in oldByAddress.entries) {
+    final candidates = freshByAddress[entry.key];
+    if (entry.value.length == 1 && candidates?.length == 1) {
+      matches[entry.value.single] = candidates!.single;
+    }
+  }
+  return matches;
 }
 
-ProxyNode _merge(ProxyNode node, Map<String, ServerLeaf> oldByAddress) {
+Map<String, List<ServerLeaf>> _unmatchedByAddress(
+  List<ServerLeaf> leaves,
+  Set<ServerLeaf> matched,
+) {
+  final index = <String, List<ServerLeaf>>{};
+  for (final leaf in leaves) {
+    final address = _primaryAddress(leaf);
+    if (address != null && !matched.contains(leaf)) {
+      index.putIfAbsent(address, () => []).add(leaf);
+    }
+  }
+  return index;
+}
+
+ProxyNode _merge(ProxyNode node, Map<ServerLeaf, ServerLeaf> oldByFresh) {
   switch (node) {
     case ServerLeaf leaf:
-      final address = _primaryAddress(leaf);
-      final old = address == null ? null : oldByAddress[address];
+      final old = oldByFresh[leaf];
       return old == null ? leaf : _mergeLeaf(old, leaf);
     case AutoSelectMarker marker:
       return marker;
     case ServerGroup group:
-      return ServerGroup(
-        id: group.id,
-        name: group.name,
-        icon: group.icon,
-        hidden: group.hidden,
-        strategy: group.strategy,
+      return group.copyWith(
         children: [
-          for (final child in group.children) _merge(child, oldByAddress),
+          for (final child in group.children) _merge(child, oldByFresh),
         ],
       );
   }
 }
 
 ServerLeaf _mergeLeaf(ServerLeaf old, ServerLeaf fresh) {
-  final variants = [
-    for (final variant in fresh.variants)
-      _withMatchedId(variant, old.variants) ?? variant,
-  ];
+  final oldVariants = <(String, String, int), Queue<String>>{};
+  for (final variant in old.variants) {
+    oldVariants.putIfAbsent(_variantKey(variant), Queue.new).add(variant.id);
+  }
+  final variants = <ConnectionVariant>[];
+  for (final variant in fresh.variants) {
+    final ids = oldVariants[_variantKey(variant)];
+    variants.add(
+      ids == null || ids.isEmpty
+          ? variant
+          : ConnectionVariant(
+              id: ids.removeFirst(),
+              label: variant.label,
+              config: variant.config,
+            ),
+    );
+  }
 
   final selection = switch (old.selection) {
     ManualVariantSelection(:final variantId)
@@ -211,28 +216,10 @@ ServerLeaf _mergeLeaf(ServerLeaf old, ServerLeaf fresh) {
   );
 }
 
-/// Возвращает [variant] с id совпавшего старого варианта (тот же адрес и та
-/// же подпись — подпись отличает, например, TCP Reality от XHTTP Reality на
-/// одном сервере), либо `null`, если это новый вариант, ранее не
-/// встречавшийся у этого сервера.
-ConnectionVariant? _withMatchedId(
-  ConnectionVariant variant,
-  List<ConnectionVariant> oldVariants,
-) {
-  for (final old in oldVariants) {
-    if (old.label == variant.label &&
-        old.config.address == variant.config.address) {
-      return ConnectionVariant(
-        id: old.id,
-        label: variant.label,
-        config: variant.config,
-      );
-    }
-  }
-  return null;
-}
+(String, String, int) _variantKey(ConnectionVariant variant) =>
+    (variant.label, variant.config.address.toLowerCase(), variant.config.port);
 
 String? _primaryAddress(ServerLeaf leaf) {
   if (leaf.variants.isEmpty) return null;
-  return leaf.variants.first.config.address;
+  return leaf.variants.first.config.address.toLowerCase();
 }

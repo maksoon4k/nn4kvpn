@@ -73,7 +73,8 @@ class XrayEngineAndroid implements CoreEngine {
       throw StateError('CoreConfig has no server to connect to');
     }
 
-    final granted = await _channel.invokeMethod<bool>('preparePermission') ?? false;
+    final granted =
+        await _channel.invokeMethod<bool>('preparePermission') ?? false;
     if (!granted) {
       _statusController.add(EngineStatus.error);
       throw StateError(S.vpnPermissionDenied);
@@ -240,6 +241,15 @@ class XrayEngineAndroid implements CoreEngine {
           pinnedPeerCertSha256: s.pinnedPeerCertSha256,
           verifyPeerCertByName: s.verifyPeerCertByName,
         ),
+        ForwardProxyConfig s => ForwardProxyConfig(
+          address: ip,
+          port: s.port,
+          socks: s.socks,
+          username: s.username,
+          password: s.password,
+          tls: s.tls,
+          serverName: s.serverName ?? s.address,
+        ),
         ShadowsocksConfig s => ShadowsocksConfig(
           address: ip,
           port: s.port,
@@ -284,9 +294,10 @@ class XrayEngineAndroid implements CoreEngine {
     return switch (node) {
       ServerLeaf leaf => leaf,
       AutoSelectMarker() => null,
-      ServerGroup group => group.children
-          .map(_firstLeaf)
-          .firstWhere((leaf) => leaf != null, orElse: () => null),
+      ServerGroup group =>
+        group.children
+            .map(_firstLeaf)
+            .firstWhere((leaf) => leaf != null, orElse: () => null),
     };
   }
 }

@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import '../../app/app_paths.dart';
+import '../../core_abstraction/atomic_json_file.dart';
 import '../../core_abstraction/geo_dat_format.dart';
 import '../../core_abstraction/proxy_node.dart';
 import '../geo_assets.dart';
@@ -29,7 +31,7 @@ Future<String> geositeRuleSetPath(String category) => _ruleSetPath(
   category: category,
   sourcePath: geositeFilePath(),
   build: (Uint8List bytes) {
-    final entry = findGeoSiteCategory(parseGeoSiteDat(bytes), category);
+    final entry = readGeoSiteCategory(bytes, category);
     return _geositeRuleSetJson(entry);
   },
 );
@@ -39,7 +41,7 @@ Future<String> geoipRuleSetPath(String category) => _ruleSetPath(
   category: category,
   sourcePath: geoipFilePath(),
   build: (Uint8List bytes) {
-    final entry = findGeoIpCategory(parseGeoIpDat(bytes), category);
+    final entry = readGeoIpCategory(bytes, category);
     return _geoipRuleSetJson(entry);
   },
 );
@@ -80,17 +82,22 @@ Future<String> _ruleSetPath({
   required Map<String, dynamic> Function(Uint8List bytes) build,
 }) async {
   final sourceFile = File(sourcePath);
-  final mtime = sourceFile.statSync().modified.millisecondsSinceEpoch;
+  final stat = await sourceFile.stat();
+  if (stat.size > maxGeoAssetBytes) {
+    throw const FormatException('Geo database exceeds the size limit');
+  }
+  final mtime = stat.modified.millisecondsSinceEpoch;
   final cachePath =
       '${ensureFluxGeoRuleSetDirectory()}${Platform.pathSeparator}'
       '$prefix-${_sanitize(category)}-$mtime.json';
 
   final cacheFile = File(cachePath);
-  if (cacheFile.existsSync()) return cachePath;
+  if (await cacheFile.exists()) return cachePath;
 
-  final bytes = await sourceFile.readAsBytes();
-  final ruleSet = build(bytes);
-  await cacheFile.writeAsString(jsonEncode(ruleSet));
+  await Isolate.run(() async {
+    final bytes = await sourceFile.readAsBytes();
+    writeJsonFileAtomically(cacheFile, jsonEncode(build(bytes)));
+  });
   return cachePath;
 }
 

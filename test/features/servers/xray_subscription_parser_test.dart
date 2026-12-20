@@ -116,6 +116,37 @@ const _sampleXrayArray = '''
 ''';
 
 void main() {
+  test(
+    'imports every valid outbound and endpoint even among invalid entries',
+    () {
+      final result = parseXraySubscription('''
+      [null, {"remarks":"Shared", "outbounds":[
+        {"protocol":"dns"},
+        {"tag":"plain", "protocol":"trojan", "settings":{"servers":[
+          {"address":"shared.example", "port":443, "password":"one"},
+          42,
+          {"address":"shared.example", "port":8443, "password":"two"}
+        ]}},
+        {"tag":"ws", "protocol":"vless", "settings":{"vnext":[
+          {"address":"shared.example", "port":2053, "users":[{"id":"id"}]}
+        ]}, "streamSettings":{"network":"ws", "wsSettings":{"headers":{
+          "host":"cdn.example", "X-Test":"value"
+        }}}}
+      ]}]
+    ''');
+      expect(result.servers.map((server) => server.config.port), [
+        443,
+        8443,
+        2053,
+      ]);
+      expect(result.servers.map((server) => server.name).toSet(), hasLength(3));
+      expect(result.skipped, hasLength(2));
+      final vless = result.servers.last.config as VlessConfig;
+      expect(vless.wsHost, 'cdn.example');
+      expect(vless.wsHeaders?['X-Test'], 'value');
+    },
+  );
+
   test('parses a real-world-shaped xray-json subscription array', () {
     final result = parseXraySubscription(_sampleXrayArray);
 

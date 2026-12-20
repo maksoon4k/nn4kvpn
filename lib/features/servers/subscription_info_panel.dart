@@ -11,6 +11,7 @@ import '../../widgets/port_ui/port_ui.dart';
 import 'flatten_leaves.dart';
 import 'server_icon.dart';
 import 'subscription_import.dart';
+import 'subscription_refresh_controller.dart';
 
 class SubscriptionInfoPanel extends ConsumerStatefulWidget {
   final String subscriptionId;
@@ -22,7 +23,6 @@ class SubscriptionInfoPanel extends ConsumerStatefulWidget {
 }
 
 class _SubscriptionInfoPanelState extends ConsumerState<SubscriptionInfoPanel> {
-  bool _refreshing = false;
   String? _refreshError;
   bool _editingUrl = false;
   late final TextEditingController _urlController;
@@ -43,42 +43,24 @@ class _SubscriptionInfoPanelState extends ConsumerState<SubscriptionInfoPanel> {
     Subscription subscription, {
     bool resetOrder = false,
   }) async {
-    setState(() {
-      _refreshing = true;
-      _refreshError = null;
-    });
-
-    final result = await refreshSubscription(
-      subscription,
-      resetOrder: resetOrder,
-    );
+    setState(() => _refreshError = null);
+    final result = await ref
+        .read(subscriptionRefreshProvider.notifier)
+        .refresh(subscription.id, resetOrder: resetOrder);
     if (!mounted) return;
-
     switch (result) {
-      case SubscriptionImportResultOk(:final subscription):
-        ref.read(coreConfigProvider.notifier).updateSubscription(subscription);
-        setState(() => _refreshing = false);
+      case SubscriptionImportResultOk(:final skipped):
+        if (skipped.isNotEmpty) {
+          PortToaster.of(
+            context,
+          ).show(PortToast(title: Text(S.subscriptionSkipped(skipped.length))));
+        }
       case LinkImportFailure(:final reason):
-        setState(() {
-          _refreshing = false;
-          _refreshError = reason;
-        });
+        setState(() => _refreshError = reason);
       case SingleServerImportResult():
-        setState(() {
-          _refreshing = false;
-          _refreshError = S.subscriptionNoLongerServing;
-        });
+        setState(() => _refreshError = S.subscriptionNoLongerServing);
       case MjImportResultOk():
-        // refreshSubscription() сам разворачивает MjSubscriptionsPayload в
-        // SubscriptionImportResultOk (см. subscription_import.dart) — сюда
-        // долетает только если сервис вдруг прислал 'nodes' вместо
-        // 'subscriptions' на URL этой подписки, тогда refreshSubscription
-        // уже вернул LinkImportFailure, а не это. Ветка нужна только чтобы
-        // switch был исчерпывающим по типу.
-        setState(() {
-          _refreshing = false;
-          _refreshError = S.unexpectedMagicJsonResponse;
-        });
+        setState(() => _refreshError = S.unexpectedMagicJsonResponse);
     }
   }
 
@@ -99,6 +81,11 @@ class _SubscriptionInfoPanelState extends ConsumerState<SubscriptionInfoPanel> {
   @override
   Widget build(BuildContext context) {
     final subscriptions = ref.watch(coreConfigProvider).subscriptions;
+    final refreshing = ref.watch(
+      subscriptionRefreshProvider.select(
+        (ids) => ids.contains(widget.subscriptionId),
+      ),
+    );
     final subscription = subscriptions
         .where((s) => s.id == widget.subscriptionId)
         .firstOrNull;
@@ -133,11 +120,9 @@ class _SubscriptionInfoPanelState extends ConsumerState<SubscriptionInfoPanel> {
                     icon: Icon(
                       LucideIcons.refreshCw,
                       size: 16,
-                      color: _refreshing ? PortColors.mutedForeground : null,
+                      color: refreshing ? PortColors.mutedForeground : null,
                     ),
-                    onPressed: _refreshing
-                        ? null
-                        : () => _refresh(subscription),
+                    onPressed: refreshing ? null : () => _refresh(subscription),
                   ),
                   // Панель теперь всегда открывается поверх главного экрана
                   // (диалог на десктопе — showSubscriptionInfoDialog ниже,
@@ -242,7 +227,7 @@ class _SubscriptionInfoPanelState extends ConsumerState<SubscriptionInfoPanel> {
               ),
               const SizedBox(height: 12),
               PortButton.outline(
-                onPressed: _refreshing
+                onPressed: refreshing
                     ? null
                     : () => _refresh(subscription, resetOrder: true),
                 leading: const Icon(LucideIcons.rotateCcw, size: 14),
@@ -330,7 +315,11 @@ Future<void> showSubscriptionInfoDialog(
           borderRadius: BorderRadius.circular(kRadius),
           border: Border.all(color: PortColors.border),
           boxShadow: const [
-            BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.35), blurRadius: 24, offset: Offset(0, 12)),
+            BoxShadow(
+              color: Color.fromRGBO(0, 0, 0, 0.35),
+              blurRadius: 24,
+              offset: Offset(0, 12),
+            ),
           ],
         ),
         clipBehavior: Clip.antiAlias,

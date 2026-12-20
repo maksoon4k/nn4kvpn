@@ -28,6 +28,51 @@ const leaf = ServerLeaf(id: 'one', name: 'One fixture', variants: []);
 const second = ServerLeaf(id: 'two', name: 'Two fixture', variants: []);
 
 void main() {
+  testWidgets('large server groups build visible rows on demand', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: PortApp(
+          home: CustomScrollView(
+            slivers: [
+              ProxyTreeList(
+                asSliver: true,
+                nodes: [
+                  ServerGroup(
+                    id: 'large',
+                    name: 'Large list',
+                    children: [
+                      for (var index = 0; index < 1500; index++)
+                        ServerLeaf(
+                          id: 'large-$index',
+                          name: 'Server $index',
+                          variants: const [],
+                        ),
+                    ],
+                  ),
+                ],
+                selectedLeafId: null,
+                onSelectLeaf: (_) {},
+                onSelectVariant: (_, _) {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Large list'));
+    await tester.pumpAndSettle();
+    expect(find.text('Server 0'), findsOneWidget);
+    expect(find.byType(ServerRow).evaluate().length, lessThan(50));
+    final target = find.text('Server 100');
+    expect(target, findsNothing);
+    await tester.scrollUntilVisible(target, 350);
+    await tester.pumpAndSettle();
+    expect(target, findsOneWidget);
+    expect(find.byType(ServerRow).evaluate().length, lessThan(50));
+  });
+
   testWidgets('standalone server right-click offers ping without select/hide', (
     tester,
   ) async {
@@ -224,6 +269,28 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      testWidgets(
+        'search exposes nested matches and pings only those matches',
+        (tester) async {
+          await host(tester);
+          final field = find.descendant(
+            of: find.byKey(const ValueKey('server-search')),
+            matching: find.byType(EditableText),
+          );
+          await tester.enterText(field, 'Nested STANDALONE-B');
+          await tester.pumpAndSettle();
+          expect(find.text('standalone-b'), findsOneWidget);
+          expect(find.text('standalone-a'), findsNothing);
+          await tap(tester, 'ping-all-servers');
+          expect(container.read(pingingLeafIdsProvider), {'standalone-b'});
+          service.answers.single.complete(null);
+          await tester.pumpAndSettle();
+          await tap(tester, 'clear-server-search');
+          expect(find.text('Standalone folder'), findsOneWidget);
+          expect(find.text('standalone-b'), findsNothing);
+        },
+      );
+
       Future<void> answerScope(WidgetTester tester, List<String> ids) async {
         expect(container.read(pingingLeafIdsProvider), ids.toSet());
         for (var i = 0; i < ids.length; i++) {
@@ -396,8 +463,12 @@ class FixturePingCache extends PingCacheController {
   @override
   Map<String, PingCacheEntry> build() => {};
   @override
-  void setResult(String id, int latencyMs) => state = {
+  void setResult(String id, int latencyMs, {String? variantId}) => state = {
     ...state,
-    id: PingCacheEntry(latencyMs: latencyMs, measuredAt: DateTime(2026)),
+    id: PingCacheEntry(
+      latencyMs: latencyMs,
+      measuredAt: DateTime(2026),
+      variantId: variantId,
+    ),
   };
 }
