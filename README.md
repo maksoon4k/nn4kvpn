@@ -1,182 +1,90 @@
-<div align="center">
-  <img src="docs/media/icon_with_black.png" width="96" alt="Flux logo" />
+<p align="center">
+  <img src="docs/media/icon_with_black.png" width="84" alt="Логотип NN4K">
+</p>
+<h1 align="center">NN4K</h1>
+<p align="center">Клиент для прокси и VPN с поддержкой подписок Xray</p>
+<p align="center">
+  <a href="https://github.com/maksoon4k/nn4kvpn/releases/latest"><b>Скачать для Windows</b></a>
+  · <a href="https://github.com/maksoon4k/nn4kvpn/releases/tag/android-v1.6.6-test"><b>Скачать APK</b></a>
+  · <a href="#возможности">Возможности</a>
+  · <a href="#сборка-из-исходников">Сборка</a>
+</p>
 
-  # NN4K
+<p align="center">
+  <img src="docs/media/xray-profiles.png" width="600" alt="Xray-подписка в NN4K. В списке видны названия серверов, флаги, протоколы и тип транспорта.">
+</p>
 
-  A Windows VLESS / Hysteria2 client, derived from Flux and built with Flutter.
-</div>
+<sub>Список Xray-профилей в NN4K 1.6.6. Для примера использованы тестовые имена серверов.</sub>
 
-<br />
+## Скачать
 
-<div align="center">
-  <img src="docs/media/desktop_screen.png" width="560" alt="Flux on Windows" />
-</div>
-
-## What it is
-
-NN4K is a Windows-focused fork of
-[Flux](https://github.com/fllcker/flux-vpn-client), powered by
-[xray-core](https://github.com/XTLS/Xray-core) (and, on Windows TUN mode, a
-[sing-box](https://github.com/SagerNet/sing-box) routing bridge alongside it).
-It reads a "Magic JSON" profile — subscription URLs and/or standalone servers
-— and gets you connected with a couple of clicks, either through a local
-system proxy or a Windows TUN tunnel. Existing Flux data remains in
-`%AppData%\flux` for compatibility; the Windows executable is `nn4k.exe`.
-
-This fork's release workflows build **Windows only**. Inherited Android/macOS
-code is not covered by the Windows release or the current audit.
-
-## Killer features
-
-- **Server groups, not just a flat list.** Subscriptions auto-group into
-  folders (by name, by tag — however the subscription itself organizes
-  them), and you can drag-and-drop servers/groups to reorder or regroup by
-  hand — manual layout survives subscription refreshes instead of getting
-  wiped every time.
-- **Routing rules per server or in bulk.** Send specific domains/IPs direct
-  or block them, either on one server or applied across an entire
-  subscription at once — no need to repeat the same rule 30 times.
-- **"Magic JSON" profiles.** One JSON format covers subscriptions and
-  standalone servers together, so sharing/backing up your whole setup — not
-  just one link — is a single file. See `docs/` for the format.
-- **Auto-pick-best-server.** Ping every server (through the proxy, raw TCP,
-  or ICMP) and let Flux pick the lowest-latency one instead of guessing. Ping a
-  single server from its context menu or a whole folder from its header button.
-- **Per-application TUN routing.** Send apps direct, through the proxy or block
-  them entirely, with whitelist/blacklist defaults, a running-process picker,
-  manual executable paths and a JSON editor. Rules persist across restarts.
-- **In-app Windows updates.** Check, download and install from this fork's
-  public releases without an account, repository setup or token. The publisher
-  is pinned at build time. Automatic installation is opt-in and waits until VPN
-  is idle.
-- **DNS diagnostics under Ping.** After confirmation, sequentially test seven
-  public resolver pairs, choose a reliable encrypted primary/backup and save it
-  for later starts. [Selection and privacy details](docs/DNS_DIAGNOSTICS.md).
-- **Seven built-in tools.** Flashlight, a working cassette recorder, DOOM,
-  calculator, a bounded 3D voxel sandbox, the real YouTube site in your system
-  browser, and Minesweeper with a safe exit. They use local UI state (plus an
-  HTTPS browser hand-off for YouTube); no microphone recording, bundled game
-  engine or download is involved.
-
-## Other features
-
-- **Protocols** include VLESS (TCP, XHTTP, WebSocket, gRPC, TLS and Reality), Hysteria2, VMess, Trojan, Shadowsocks and SOCKS5. HTTP CONNECT profiles are accepted through Xray JSON. The app reports skipped profiles when a subscription includes unsupported settings or malformed entries.
-- **Server search.** Find servers by name, folder, subscription, hostname or
-  protocol. With a search active, the ping button measures the matching servers.
-- **Subscriptions.** Import by URL, refresh subscriptions together from the
-  server panel, or enable refresh on startup for individual subscriptions.
-- **Connection modes**: system proxy or TUN tunnel on Windows. TUN requires
-  administrator privileges; installing or updating the application does not.
-- **Tray icon, autostart, and window state** on Windows.
-- Dark theme, Russian/English localization.
-- Original first-run setup: background, language, autostart and an interactive
-  server-list guide. It can be repeated from Settings; the updater does not
-  replace the existing UI or reset appearance preferences.
-
-## Platforms
-
-| Platform | Status |
+| Платформа | Что выбрать |
 | --- | --- |
-| Windows x64 | Release target; see [build and validation notes](docs/WINDOWS_BUILD.md) |
-| Android / macOS | Inherited code; not released or validated by this fork |
-| Linux / iOS | Not supported by this fork's build workflows |
+| **Windows x64** | `NN4KSetup-*.exe` для обычной установки или `*-windows-portable.zip`. В portable-версии распакуй всю папку и запусти `nn4k.exe`. [Релизы Windows](https://github.com/maksoon4k/nn4kvpn/releases/latest) |
+| **Android 7.0+ · ARM64** | `*-android-arm64-test.apk` для ручной установки. Это тестовая сборка. Если старый APK подписан другим ключом, сохрани подписки и настройки перед его удалением. [Android 1.6.6](https://github.com/maksoon4k/nn4kvpn/releases/tag/android-v1.6.6-test) |
 
-The Windows package targets an **AMD64/x64 Windows OS**, not 32-bit Windows or
-ARM64 emulation: the bundled Wintun driver must match the OS architecture.
+У Windows-установщика нет подписи Authenticode. SHA‑256 файлов есть в материалах релиза. Для запуска может понадобиться [Visual C++ Redistributable x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist), а для редакций Windows N/KN — Media Feature Pack. Готовых сборок для macOS, Linux, iOS и Windows ARM64 нет.
 
-The core is deliberately built around a platform-agnostic `CoreEngine`
-abstraction (config format, routing, subscriptions — all shared), so the
-remaining platforms are "write the platform-specific engine glue", not "port
-the app" — see `PLAN.md`.
+## Возможности
 
-## Download
+- **Подписки и отдельные серверы.** Добавляй ссылку через `+` или вставляй её из буфера. Поддерживаются обычные ссылки, списки ссылок в Base64, Xray JSON и [Magic JSON](docs/magic-json/magic_json.md).
+- **Понятный список.** Xray JSON показывает каждый профиль отдельной строкой с исходным названием, флагом и подписью вроде `VLESS / TCP / REALITY / JSON`. Поиск работает по названию, папке, подписке, адресу и протоколу. Кнопка пинга при активном поиске проверяет найденные серверы.
+- **Обновление подписок.** Можно обновить одну подписку, все сразу или включить обновление выбранной подписки при запуске. Приложение сообщает, если часть профилей пропущена. После перехода с 1.6.5 на 1.6.6 обнови Xray-подписку, чтобы старые папки перестроились.
+- **Задержка и автовыбор.** Проверяй отдельный сервер, папку или подписку. Результат привязан к измеренному варианту подключения. В группах с пунктом «Авто» клиент может выбрать сервер по свежему замеру.
+- **Маршрутизация.** На Windows доступны системный прокси и TUN. Правила позволяют направлять домены, IP-адреса и приложения напрямую, через прокси или в блокировку. Для TUN нужны права администратора. На Android туннель работает через разрешение VPN в системе.
+- **Обновления и оформление.** В Windows есть трей, автозапуск, темы и проверка новых версий в настройках. Автоустановка включается вручную. Интерфейс доступен на русском и английском.
 
-Use [**Releases in this repository**](https://github.com/maksoon4k/nn4kvpn/releases/latest), not the upstream Flux download page.
-Downloads and in-app checks are public; a GitHub account or token is not needed.
+<details>
+<summary><b>Оформление и дополнительные инструменты</b></summary>
 
-- `NN4KSetup-<version>.exe`: per-user installer.
-- `NN4K-<version>-windows-portable.zip`: extract and run `nn4k.exe`.
-- `checksums.txt`: SHA-256 hashes of both files.
+Можно менять акцент, стиль окна и иконок, выбрать фон с глобусом или подставить своё изображение. В разделе «Пинг» есть DNS-диагностика, которая запускается по запросу. В меню дополнительных инструментов доступны калькулятор, фонарик, кассетный плеер, сапёр и мини-игры.
 
-The packages retain [component notices and corresponding source links](THIRD_PARTY_NOTICES.md),
-including full GPL/MPL terms; each bundled core's tagged source is available
-without an account or charge.
+[Как работает DNS-диагностика](docs/DNS_DIAGNOSTICS.md)
+</details>
 
-The published **[v1.4.4](https://github.com/maksoon4k/nn4kvpn/releases/tag/v1.4.4)**
-adds token-free updates, repaired tools and DNS diagnostics. Its exact CI packages
-passed **383 tests**, **23 publishing guards**, **15 DNS schemas** and both strict
-startup modes; all public downloads were independently verified without an account.
-See the [release validation record](docs/WINDOWS_RELEASE_1_4_4.md),
-[changelog](docs/changelog/changelog-1.4.4.md) and
-[qualified review](docs/SECURITY_AUDIT.md) for the scope and untested behavior.
-The earlier [v1.4.3](https://github.com/maksoon4k/nn4kvpn/releases/tag/v1.4.3)
-and its [validation evidence](docs/windows-release-validation.json) remain
-unchanged; published binaries are never replaced with a rebuild.
+**Протоколы** — VLESS (TCP, WebSocket, gRPC, XHTTP, TLS и Reality), Hysteria2, VMess, Trojan, Shadowsocks и SOCKS5. HTTP CONNECT импортируется из Xray JSON. Цепочки прокси и плагины Shadowsocks пока не поддерживаются.
 
-The CI runtime needs a compatible **Microsoft Visual C++ v14 x64 Redistributable**
-if it is not already installed; use
-[Microsoft's official guidance](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
-Windows N/KN also needs the appropriate **Media Feature Pack**. These system
-prerequisites are not bundled and may need admin rights to install; NN4K's own
-installer remains per-user. Clean-machine compatibility remains untested.
+## Первый запуск
 
-No Authenticode signing is configured. Windows may show an unknown-publisher
-or SmartScreen warning. A matching checksum verifies integrity against the
-trusted release metadata; it does not prove that a program is safe.
+1. Нажми `+` в списке серверов и вставь ссылку от своего сервиса или ссылку на отдельный сервер.
+2. Выбери сервер. На Windows включи **Proxy** или **TUN**. На Android нажми **On** и подтверди системный запрос VPN.
 
-Release publication is draft-first: the publisher verifies every uploaded
-asset's size and SHA-256 before publishing. Published versions must not be
-overwritten.
-See [Windows updates](docs/WINDOWS_UPDATES.md).
+NN4K использует твою подписку или настройки сервера. APK не содержит подписок с компьютера. Профиль Windows хранится в `%AppData%\flux`.
 
-## Building from source
+## Сборка из исходников
 
-Requires Flutter **3.50.1**, Visual Studio with Desktop development with C++,
-and a Windows SDK with x64 tools/libraries. Packaging uses Inno Setup **7.1.1**.
+Нужен **Flutter 3.50.1**. Версии ядер и контрольные суммы хранятся в [`scripts/core_versions.env`](scripts/core_versions.env).
 
-### Windows
+<details>
+<summary><b>Windows x64</b></summary>
+
+Нужны Visual Studio с C++, Windows SDK x64 и Inno Setup 7.1.1 для упаковки.
 
 ```powershell
-./scripts/fetch_xray.ps1       # downloads xray-core into assets/xray/
-./scripts/fetch_sing_box.ps1   # downloads sing-box into assets/sing-box/
 flutter pub get --enforce-lockfile
 flutter analyze --no-pub --no-fatal-infos
 flutter test --no-pub
-flutter build windows --release --no-pub --dart-define=NN4K_UPDATE_REPOSITORY=maksoon4k/nn4kvpn
+./scripts/build_installer.ps1 -UpdateRepository maksoon4k/nn4kvpn -IsccPath 'C:\path\to\ISCC.exe'
 ```
 
-For a different public fork, replace `maksoon4k/nn4kvpn` with its repository slug.
-Only that slug is compiled in, **never a GitHub token**. Omitting the define pins
-this fork's default publisher; imported settings cannot redirect executable
-updates, and the application has no repository/token configuration UI.
+[Настройка SDK, артефакты и проверки](docs/WINDOWS_BUILD.md)
+</details>
 
-After building, package with `./scripts/build_installer.ps1 -SkipBuild
--IsccPath <path-to-ISCC.exe>`. See [Windows build notes](docs/WINDOWS_BUILD.md)
-for disk placement, SDK discovery, validation and release instructions.
+<details>
+<summary><b>Android ARM64</b></summary>
 
-### Security and licensing
+Нужны JDK 21, Android SDK 36, NDK `28.2.13676358` и Go 1.27. Сначала собери `libv2ray.aar` по инструкции для [Android-ядра](android/app/libs/SOURCE.md).
 
-Read the [qualified security review](docs/SECURITY_AUDIT.md) before use. It
-describes fixes, evidence and remaining risks; it is **not a backdoor-free or
-complete-security certification**. Do not test live Proxy/TUN modes as part of
-the automated smoke check.
+```bash
+flutter pub get --enforce-lockfile
+flutter build apk --release --target-platform android-arm64 --split-per-abi --no-pub
+```
 
-The supplied upstream tree has no top-level license, and GitHub reported no
-recognized upstream license during this review. The maintainer confirmed the
-original author's permission for this public source/Windows distribution.
-That confirmation does not create a blanket open-source license for upstream
-code; do not assume MIT or another license. Required attribution and component
-license texts are preserved in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-and in Windows packages.
+APK появится в `build/app/outputs/flutter-apk/`. Для тестовых релизов используется [Android CI](.github/workflows/android-test-release.yml).
+</details>
 
-## Tech stack
+## Документация
 
-Flutter (Dart) UI with a hand-rolled shadcn/ui-inspired widget kit
-(`lib/widgets/port_ui/`), Riverpod for state, and native platform code where
-the engines live: `window_manager`/`tray_manager`/Win32 registry on Windows,
-a Kotlin `VpnService` + Go-bound xray-core on Android.
+[Windows-обновления](docs/WINDOWS_UPDATES.md) · [DNS-диагностика](docs/DNS_DIAGNOSTICS.md) · [Проверка безопасности](docs/SECURITY_AUDIT.md) · [История версий](docs/changelog/) · [Сторонние компоненты и лицензии](THIRD_PARTY_NOTICES.md)
 
-## Roadmap
-
-Development notes, design decisions, and what's next live in
-[ROADMAP.md](ROADMAP.md).
+NN4K основан на Flux. Основное ядро — Xray, на Windows в режиме TUN также используется мост sing-box. [Flux](https://github.com/fllcker/flux-vpn-client) · [Xray-core](https://github.com/XTLS/Xray-core) · [sing-box](https://github.com/SagerNet/sing-box)
