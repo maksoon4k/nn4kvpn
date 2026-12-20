@@ -33,6 +33,9 @@ class Subscription {
   final bool autoRefreshOnStartup;
   final ProxyNode root;
 
+  /// Xray profile names and order are supplied by the subscription.
+  final bool xrayJsonProfiles;
+
   /// Произвольные пары ключ-значение от сервиса подписки (например
   /// `{"Тариф": "Premium"}`), не описанные заранее в модели — см.
   /// ROADMAP.md, трек 14. Часть Magic JSON (в отличие от кэша пинга),
@@ -70,6 +73,7 @@ class Subscription {
     this.expiresAt,
     this.lastRefreshedAt,
     this.autoRefreshOnStartup = false,
+    this.xrayJsonProfiles = false,
     this.customFields = const {},
     this.fallbackDomains = const [],
     this.fallbackDomainsUrl,
@@ -94,6 +98,7 @@ class Subscription {
           ? null
           : DateTime.parse(json['lastRefreshedAt'] as String),
       autoRefreshOnStartup: json['autoRefreshOnStartup'] as bool? ?? false,
+      xrayJsonProfiles: json['xrayJsonProfiles'] == true,
       customFields:
           (json['customFields'] as Map<String, dynamic>?)?.map(
             (k, v) => MapEntry(k, v as String),
@@ -122,6 +127,7 @@ class Subscription {
     if (lastRefreshedAt != null)
       'lastRefreshedAt': lastRefreshedAt!.toIso8601String(),
     if (autoRefreshOnStartup) 'autoRefreshOnStartup': autoRefreshOnStartup,
+    if (xrayJsonProfiles) 'xrayJsonProfiles': true,
     if (customFields.isNotEmpty) 'customFields': customFields,
     if (fallbackDomains.isNotEmpty) 'fallbackDomains': fallbackDomains,
     if (fallbackDomainsUrl != null) 'fallbackDomainsUrl': fallbackDomainsUrl,
@@ -155,6 +161,7 @@ class Subscription {
       expiresAt: expiresAt ?? this.expiresAt,
       lastRefreshedAt: lastRefreshedAt ?? this.lastRefreshedAt,
       autoRefreshOnStartup: autoRefreshOnStartup ?? this.autoRefreshOnStartup,
+      xrayJsonProfiles: xrayJsonProfiles,
       customFields: customFields ?? this.customFields,
       fallbackDomains: fallbackDomains ?? this.fallbackDomains,
       fallbackDomainsUrl: fallbackDomainsUrl ?? this.fallbackDomainsUrl,

@@ -14,7 +14,10 @@ final _flagEmojiPrefix = RegExp(
 );
 final _countryCodePrefix = RegExp(r'^([A-Za-z]{2})[\s\-_]+(.+)$');
 
-({String? icon, String name}) deriveServerIcon(String rawName) {
+({String? icon, String name}) deriveServerIcon(
+  String rawName, {
+  bool inferCountry = false,
+}) {
   final trimmed = rawName.trim();
 
   final flagMatch = _flagEmojiPrefix.firstMatch(trimmed);
@@ -30,8 +33,67 @@ final _countryCodePrefix = RegExp(r'^([A-Za-z]{2})[\s\-_]+(.+)$');
     }
   }
 
+  if (inferCountry) {
+    final name = trimmed.replaceFirst(_countryDecoration, '').toLowerCase();
+    final words = _countryPrefix.firstMatch(name)?.group(0);
+    final country =
+        _locationNames[words] ??
+        _locationNames[_countryWord.firstMatch(name)?.group(0)];
+    if (country != null) {
+      return (icon: flagEmojiFromIsoCode(country), name: trimmed);
+    }
+  }
+
   return (icon: null, name: rawName);
 }
+
+final _countryDecoration = RegExp(r'^\P{L}+', unicode: true);
+final _countryWord = RegExp(r'^\p{L}+', unicode: true);
+final _countryPrefix = RegExp(r'^\p{L}+ +\p{L}+', unicode: true);
+const _locationNames = {
+  'hong kong': 'HK',
+  'united kingdom': 'GB',
+  'united states': 'US',
+  'south korea': 'KR',
+  'южная корея': 'KR',
+  'англия': 'GB',
+  'великобритания': 'GB',
+  'лондон': 'GB',
+  'england': 'GB',
+  'uk': 'GB',
+  'италия': 'IT',
+  'italy': 'IT',
+  'швейцария': 'CH',
+  'switzerland': 'CH',
+  'турция': 'TR',
+  'turkey': 'TR',
+  'türkiye': 'TR',
+  'гонконг': 'HK',
+  'германия': 'DE',
+  'germany': 'DE',
+  'финляндия': 'FI',
+  'finland': 'FI',
+  'польша': 'PL',
+  'poland': 'PL',
+  'нидерланды': 'NL',
+  'netherlands': 'NL',
+  'франция': 'FR',
+  'france': 'FR',
+  'сша': 'US',
+  'usa': 'US',
+  'япония': 'JP',
+  'japan': 'JP',
+  'сингапур': 'SG',
+  'singapore': 'SG',
+  'швеция': 'SE',
+  'sweden': 'SE',
+  'испания': 'ES',
+  'spain': 'ES',
+  'канада': 'CA',
+  'canada': 'CA',
+  'австрия': 'AT',
+  'austria': 'AT',
+};
 
 const _iso3166Alpha2 = {
   'AD', 'AE', 'AF', 'AG', 'AI', 'AL', 'AM', 'AO', 'AQ', 'AR', 'AS', 'AT',

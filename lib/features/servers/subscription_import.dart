@@ -173,7 +173,8 @@ LinkImportResult _parseSubscriptionBody(
 ) {
   final body = utf8.decode(bytes, allowMalformed: true).trim();
   final SubscriptionImportResult parsed;
-  if (body.startsWith('{') || body.startsWith('[')) {
+  final isJson = body.startsWith('{') || body.startsWith('[');
+  if (isJson) {
     try {
       final decoded = jsonDecode(body);
       if (decoded is Map<String, dynamic> &&
@@ -200,6 +201,11 @@ LinkImportResult _parseSubscriptionBody(
   final announce = _parseAnnounce(headers);
   final customFields = _parseCustomFields(headers);
 
+  final root = ServerGroup(
+    id: _uuid.v4(),
+    name: name,
+    children: !isJson && autoGroup ? groupLeavesByName(leaves) : leaves,
+  );
   final subscription = Subscription(
     id: _uuid.v4(),
     name: name,
@@ -209,13 +215,8 @@ LinkImportResult _parseSubscriptionBody(
     expiresAt: userinfo?.expiresAt,
     lastRefreshedAt: DateTime.now(),
     customFields: customFields,
-    root: insertAutoSelectMarkers(
-      ServerGroup(
-        id: _uuid.v4(),
-        name: name,
-        children: autoGroup ? groupLeavesByName(leaves) : leaves,
-      ),
-    ),
+    xrayJsonProfiles: isJson,
+    root: isJson ? root : insertAutoSelectMarkers(root),
   );
 
   return SubscriptionImportResultOk(subscription, parsed.skipped);
@@ -448,9 +449,17 @@ LinkImportResult _mergeSubscription(
   required List<String> fallbackDomains,
   String? urlOverride,
 }) {
-  final root = resetOrder
+  // The first refresh of a legacy Xray subscription replaces its synthetic
+  // folders with the source order. Matched leaves keep local preferences.
+  final migrateXrayLayout =
+      fetched.xrayJsonProfiles && !subscription.xrayJsonProfiles;
+  final root = resetOrder || migrateXrayLayout
       ? resetSubscriptionOrder(subscription.root, fetched.root)
-      : mergeSubscriptionTree(subscription.root, fetched.root);
+      : mergeSubscriptionTree(
+          subscription.root,
+          fetched.root,
+          groupNewLeaves: !fetched.xrayJsonProfiles,
+        );
   final merged = Subscription(
     id: subscription.id,
     name: fetched.name,
@@ -461,6 +470,7 @@ LinkImportResult _mergeSubscription(
     expiresAt: fetched.expiresAt,
     lastRefreshedAt: fetched.lastRefreshedAt,
     autoRefreshOnStartup: subscription.autoRefreshOnStartup,
+    xrayJsonProfiles: fetched.xrayJsonProfiles,
     customFields: fetched.customFields,
     fallbackDomains: fallbackDomains,
     fallbackDomainsUrl:

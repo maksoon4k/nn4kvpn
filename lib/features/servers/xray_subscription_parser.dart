@@ -15,9 +15,8 @@ const _proxyProtocols = {
   'http',
 };
 
-/// Supports individual Xray profiles and arrays of profiles. Each supported
-/// outbound/endpoint is imported independently so a bad entry cannot discard
-/// the other profiles in a subscription.
+/// Imports the main proxy of each Xray profile. Its other outbounds can be
+/// routing targets or transport helpers, so they do not become server rows.
 SubscriptionImportResult parseXraySubscription(String rawJson) =>
     parseXraySubscriptionData(jsonDecode(rawJson));
 
@@ -26,110 +25,112 @@ SubscriptionImportResult parseXraySubscriptionData(Object? decoded) {
   final servers = <ImportedServer>[];
   final skipped = <ImportSkipped>[];
 
-  for (final profile in profiles) {
+  for (final (profileIndex, profile) in profiles.indexed) {
     if (profile is! Map<String, dynamic>) {
       skipped.add(
         const ImportSkipped(label: 'Xray', reason: 'Неверный профиль'),
       );
       continue;
     }
-    final name = (profile['remarks'] ?? profile['ps'])?.toString() ?? 'Server';
-    final outbounds = profile['outbounds'];
-    final proxies = outbounds is List
-        ? outbounds
-              .whereType<Map<String, dynamic>>()
-              .where(
-                (outbound) => _proxyProtocols.contains(outbound['protocol']),
-              )
-              .toList()
+    final remarks = (profile['remarks'] ?? profile['ps'])?.toString().trim();
+    final name = remarks == null || remarks.isEmpty ? 'Server' : remarks;
+    final rawOutbounds = profile['outbounds'];
+    final outbounds = rawOutbounds is List
+        ? rawOutbounds.whereType<Map<String, dynamic>>().toList()
         : const <Map<String, dynamic>>[];
-    if (proxies.isEmpty) {
+    final outbound = _primaryOutbound(outbounds, profile['routing']);
+    if (outbound == null) {
       skipped.add(
         ImportSkipped(label: name, reason: 'Не найден поддерживаемый outbound'),
       );
       continue;
     }
-    final localTags = {'direct': 'direct', 'block': 'block'};
-    if (outbounds is List) {
-      for (final outbound in outbounds.whereType<Map<String, dynamic>>()) {
-        final tag = outbound['tag'];
-        if (tag is! String) continue;
-        if (outbound['protocol'] == 'freedom') localTags[tag] = 'direct';
-        if (outbound['protocol'] == 'blackhole') localTags[tag] = 'block';
-      }
+    final protocol = outbound['protocol'];
+    final tag = outbound['tag'];
+    final stream = outbound['streamSettings'];
+    final socket = stream is Map ? stream['sockopt'] : null;
+    if (outbound['proxySettings'] is Map ||
+        (socket is Map && socket['dialerProxy'] != null)) {
+      skipped.add(
+        ImportSkipped(
+          label: name,
+          reason: 'Цепочки прокси пока не поддерживаются',
+        ),
+      );
+      continue;
     }
-    for (final (index, outbound) in proxies.indexed) {
-      final protocol = outbound['protocol'];
-      final tag = outbound['tag'];
-      final label = proxies.length == 1
-          ? name
-          : '$name · ${tag ?? protocol} ${index + 1}';
-      final stream = outbound['streamSettings'];
-      final socket = stream is Map ? stream['sockopt'] : null;
-      if (outbound['proxySettings'] is Map ||
-          (socket is Map && socket['dialerProxy'] != null)) {
-        skipped.add(
-          ImportSkipped(
-            label: label,
-            reason: 'Цепочки прокси пока не поддерживаются',
+
+    final tags = {'direct': 'direct', 'block': 'block', 'proxy': 'proxy'};
+    for (final route in outbounds) {
+      final name = route['tag'];
+      if (name is! String) continue;
+      if (route['protocol'] == 'freedom') tags[name] = 'direct';
+      if (route['protocol'] == 'blackhole') tags[name] = 'block';
+    }
+    if (tag is String) tags[tag] = 'proxy';
+    final routingRules = _parseRoutingRules(profile['routing'], tags);
+
+    for (final candidate in _expandEndpoints(outbound)) {
+      try {
+        final config = switch (protocol) {
+          'vless' => _parseVlessOutbound(candidate),
+          'hysteria' || 'hysteria2' => _parseHysteriaOutbound(candidate),
+          'vmess' => _parseVmessOutbound(candidate),
+          'trojan' => _parseTrojanOutbound(candidate),
+          'socks' || 'http' => _parseForwardProxyOutbound(candidate),
+          _ => _parseShadowsocksOutbound(candidate),
+        };
+        if (config.address.trim().isEmpty ||
+            config.port < 1 ||
+            config.port > 65535) {
+          throw const FormatException('Неверный адрес или порт');
+        }
+        servers.add(
+          ImportedServer(
+            name: name,
+            config: config,
+            routingRules: routingRules,
+            xrayProfileIndex: profileIndex,
           ),
         );
-        continue;
-      }
-      final routingRules = _parseRoutingRules(profile['routing'], {
-        ...localTags,
-        if (proxies.length == 1) 'proxy': 'proxy',
-        if (tag is String) tag: 'proxy',
-      });
-      for (final (endpointIndex, candidate) in _expandEndpoints(
-        outbound,
-      ).indexed) {
-        final endpointLabel = endpointIndex == 0
-            ? label
-            : '$label · ${endpointIndex + 1}';
-        try {
-          final config = switch (protocol) {
-            'vless' => _parseVlessOutbound(candidate),
-            'hysteria' || 'hysteria2' => _parseHysteriaOutbound(candidate),
-            'vmess' => _parseVmessOutbound(candidate),
-            'trojan' => _parseTrojanOutbound(candidate),
-            'socks' || 'http' => _parseForwardProxyOutbound(candidate),
-            _ => _parseShadowsocksOutbound(candidate),
-          };
-          final port = config.port;
-          if (config.address.trim().isEmpty || port < 1 || port > 65535) {
-            throw const FormatException('Неверный адрес или порт');
-          }
-          servers.add(
-            ImportedServer(
-              name: endpointLabel,
-              config: config,
-              routingRules: routingRules,
-            ),
-          );
-        } on FormatException catch (error) {
-          skipped.add(
-            ImportSkipped(label: endpointLabel, reason: error.message),
-          );
-        } on TypeError {
-          skipped.add(
-            ImportSkipped(
-              label: endpointLabel,
-              reason: 'Неверные параметры $protocol',
-            ),
-          );
-        } on StateError {
-          skipped.add(
-            ImportSkipped(
-              label: endpointLabel,
-              reason: 'Пустые параметры $protocol',
-            ),
-          );
-        }
+      } on FormatException catch (error) {
+        skipped.add(ImportSkipped(label: name, reason: error.message));
+      } on TypeError {
+        skipped.add(
+          ImportSkipped(label: name, reason: 'Неверные параметры $protocol'),
+        );
+      } on StateError {
+        skipped.add(
+          ImportSkipped(label: name, reason: 'Пустые параметры $protocol'),
+        );
       }
     }
   }
   return SubscriptionImportResult(servers: servers, skipped: skipped);
+}
+
+Map<String, dynamic>? _primaryOutbound(
+  List<Map<String, dynamic>> outbounds,
+  Object? routing,
+) {
+  final proxies = outbounds
+      .where((outbound) => _proxyProtocols.contains(outbound['protocol']))
+      .toList();
+  if (proxies.isEmpty) return null;
+  final rules = routing is Map ? routing['rules'] : null;
+  if (rules is List) {
+    final referenced = rules
+        .whereType<Map>()
+        .map((rule) => rule['outboundTag'])
+        .whereType<String>()
+        .toSet();
+    final routed = proxies
+        .where((outbound) => referenced.contains(outbound['tag']))
+        .toList();
+    if (routed.length == 1) return routed.single;
+  }
+  return proxies.where((outbound) => outbound['tag'] == 'proxy').firstOrNull ??
+      proxies.first;
 }
 
 Iterable<Map<String, dynamic>> _expandEndpoints(

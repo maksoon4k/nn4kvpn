@@ -10,33 +10,44 @@ const _uuid = Uuid();
 /// Groups transport variants of the same named server. A shared IP or CDN
 /// hostname can serve unrelated profiles and must not hide their names.
 List<ServerLeaf> importedServersToLeaves(List<ImportedServer> servers) {
-  final groups = <(String, String), List<ImportedServer>>{};
+  final groups = <Object, List<ImportedServer>>{};
   for (final server in servers) {
-    final derived = deriveServerIcon(server.name);
-    final name = _stripVariantSuffix(derived.name);
-    groups
-        .putIfAbsent((server.config.address.toLowerCase(), name), () => [])
-        .add(server);
+    final key =
+        server.xrayProfileIndex ??
+        (
+          server.config.address.toLowerCase(),
+          _stripVariantSuffix(deriveServerIcon(server.name).name),
+        );
+    groups.putIfAbsent(key, () => []).add(server);
   }
 
   return groups.values.map((group) {
-    final derived = deriveServerIcon(group.first.name);
-    final leafName = _stripVariantSuffix(derived.name);
+    final jsonProfile = group.first.xrayProfileIndex != null;
+    final derived = deriveServerIcon(
+      group.first.name,
+      inferCountry: jsonProfile,
+    );
+    final leafName = jsonProfile
+        ? derived.name
+        : _stripVariantSuffix(derived.name);
 
-    final variants = group
-        .map(
-          (server) => ConnectionVariant(
-            id: _uuid.v4(),
-            label: _variantLabel(server.config),
-            config: server.config,
-          ),
-        )
-        .toList();
+    final variants = group.map((server) {
+      final label = jsonProfile
+          ? _jsonVariantLabel(server.config)
+          : _variantLabel(server.config);
+      return ConnectionVariant(
+        id: _uuid.v4(),
+        label: jsonProfile && group.length > 1
+            ? '$label · ${server.config.address}:${server.config.port}'
+            : label,
+        config: server.config,
+      );
+    }).toList();
 
     return ServerLeaf(
       id: _uuid.v4(),
       name: leafName,
-      icon: derived.icon,
+      icon: derived.icon ?? (jsonProfile ? '🌐' : null),
       variants: variants,
       selection: ManualVariantSelection(variants.first.id),
       // Правила роутинга берём у первого варианта — в норме одинаковые у
@@ -90,4 +101,36 @@ String _vlessVariantLabel(VlessConfig config) {
     VlessSecurity.reality => 'Reality',
   };
   return security == null ? network : '$network $security';
+}
+
+String _jsonVariantLabel(ServerConfig config) {
+  final (
+    String protocol,
+    String transport,
+    String? security,
+  ) = switch (config) {
+    VlessConfig(:final network, :final security) => (
+      'VLESS',
+      network.name.toUpperCase(),
+      security == VlessSecurity.none ? null : security.name.toUpperCase(),
+    ),
+    Hysteria2Config() => ('HYSTERIA2', 'QUIC', 'TLS'),
+    VmessConfig(:final network, :final tls) => (
+      'VMESS',
+      network.name.toUpperCase(),
+      tls ? 'TLS' : null,
+    ),
+    TrojanConfig(:final network, :final tls) => (
+      'TROJAN',
+      network.name.toUpperCase(),
+      tls ? 'TLS' : null,
+    ),
+    ShadowsocksConfig() => ('SHADOWSOCKS', 'TCP', null),
+    ForwardProxyConfig(:final socks, :final tls) => (
+      socks ? 'SOCKS5' : 'HTTP CONNECT',
+      'TCP',
+      tls ? 'TLS' : null,
+    ),
+  };
+  return [protocol, transport, ?security, 'JSON'].join(' / ');
 }

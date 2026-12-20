@@ -211,6 +211,7 @@ class _ServerRowState extends State<ServerRow> {
                       children: [
                         Text(
                           widget.leaf.name,
+                          maxLines: 2,
                           style: PortText.small,
                           overflow: TextOverflow.ellipsis,
                         ),

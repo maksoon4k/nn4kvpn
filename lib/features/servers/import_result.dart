@@ -4,6 +4,10 @@ import '../../core_abstraction/server_config.dart';
 class ImportedServer {
   final String name;
   final ServerConfig config;
+
+  /// Entries with the same Xray profile index are endpoints of one profile.
+  /// Link imports leave this unset and use the normal name-based grouping.
+  final int? xrayProfileIndex;
   // Правила роутинга этого сервера, если панель их отдаёт (только
   // xray-json подписки — см. `xray_subscription_parser.dart`). Пусто у
   // остальных источников (vless:// ссылки, base64-подписки).
@@ -12,6 +16,7 @@ class ImportedServer {
   const ImportedServer({
     required this.name,
     required this.config,
+    this.xrayProfileIndex,
     this.routingRules = const [],
   });
 }

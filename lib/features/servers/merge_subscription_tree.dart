@@ -7,7 +7,11 @@ import 'insert_auto_select_markers.dart';
 
 /// Retains the old tree and selection for matched servers. Match by address
 /// and display name first, then use an unambiguous address for renamed servers.
-ProxyNode mergeSubscriptionTree(ProxyNode oldRoot, ProxyNode newRoot) {
+ProxyNode mergeSubscriptionTree(
+  ProxyNode oldRoot,
+  ProxyNode newRoot, {
+  bool groupNewLeaves = true,
+}) {
   final freshLeaves = flattenLeaves([newRoot]);
   final matches = _matchLeaves(flattenLeaves([oldRoot]), freshLeaves);
   final preserved = _preserveStructure(oldRoot, matches);
@@ -17,7 +21,10 @@ ProxyNode mergeSubscriptionTree(ProxyNode oldRoot, ProxyNode newRoot) {
   final newLeaves = freshLeaves
       .where((leaf) => !consumed.contains(leaf))
       .toList();
-  return newLeaves.isEmpty ? preserved : _appendNewLeaves(preserved, newLeaves);
+  if (newLeaves.isEmpty) return preserved;
+  return groupNewLeaves
+      ? _appendNewLeaves(preserved, newLeaves)
+      : preserved.copyWith(children: [...preserved.children, ...newLeaves]);
 }
 
 ProxyNode? _preserveStructure(
@@ -112,48 +119,49 @@ Map<ServerLeaf, ServerLeaf> _matchLeaves(
   List<ServerLeaf> oldLeaves,
   List<ServerLeaf> freshLeaves,
 ) {
-  final exact = <(String, String), Queue<ServerLeaf>>{};
-  for (final leaf in freshLeaves) {
-    final address = _primaryAddress(leaf);
-    if (address != null) {
-      exact.putIfAbsent((address, leaf.name), Queue.new).add(leaf);
-    }
-  }
-
   final matches = <ServerLeaf, ServerLeaf>{};
-  for (final leaf in oldLeaves) {
-    final address = _primaryAddress(leaf);
-    if (address == null) continue;
-    final candidates = exact[(address, leaf.name)];
-    if (candidates != null && candidates.isNotEmpty) {
-      matches[leaf] = candidates.removeFirst();
+  final consumed = <ServerLeaf>{};
+
+  void matchUnique<T extends Object>(T? Function(ServerLeaf) keyFor) {
+    final oldIndex = <T, List<ServerLeaf>>{};
+    final newIndex = <T, List<ServerLeaf>>{};
+    for (final leaf in oldLeaves) {
+      final key = keyFor(leaf);
+      if (key != null && !matches.containsKey(leaf)) {
+        oldIndex.putIfAbsent(key, () => []).add(leaf);
+      }
+    }
+    for (final leaf in freshLeaves) {
+      final key = keyFor(leaf);
+      if (key != null && !consumed.contains(leaf)) {
+        newIndex.putIfAbsent(key, () => []).add(leaf);
+      }
+    }
+    for (final entry in oldIndex.entries) {
+      final fresh = newIndex[entry.key];
+      if (entry.value.length == 1 && fresh?.length == 1) {
+        matches[entry.value.single] = fresh!.single;
+        consumed.add(fresh.single);
+      }
     }
   }
 
-  final consumed = matches.values.toSet();
-  final freshByAddress = _unmatchedByAddress(freshLeaves, consumed);
-  final oldByAddress = _unmatchedByAddress(oldLeaves, matches.keys.toSet());
-  for (final entry in oldByAddress.entries) {
-    final candidates = freshByAddress[entry.key];
-    if (entry.value.length == 1 && candidates?.length == 1) {
-      matches[entry.value.single] = candidates!.single;
-    }
+  (String, int)? endpoint(ServerLeaf leaf) {
+    final address = _primaryAddress(leaf);
+    return address == null ? null : (address, leaf.variants.first.config.port);
   }
+
+  matchUnique((leaf) {
+    final primary = endpoint(leaf);
+    return primary == null ? null : (primary, leaf.name);
+  });
+  matchUnique((leaf) {
+    final address = _primaryAddress(leaf);
+    return address == null ? null : (address, leaf.name);
+  });
+  matchUnique(endpoint);
+  matchUnique(_primaryAddress);
   return matches;
-}
-
-Map<String, List<ServerLeaf>> _unmatchedByAddress(
-  List<ServerLeaf> leaves,
-  Set<ServerLeaf> matched,
-) {
-  final index = <String, List<ServerLeaf>>{};
-  for (final leaf in leaves) {
-    final address = _primaryAddress(leaf);
-    if (address != null && !matched.contains(leaf)) {
-      index.putIfAbsent(address, () => []).add(leaf);
-    }
-  }
-  return index;
 }
 
 ProxyNode _merge(ProxyNode node, Map<ServerLeaf, ServerLeaf> oldByFresh) {

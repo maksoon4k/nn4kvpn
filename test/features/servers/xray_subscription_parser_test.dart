@@ -117,7 +117,7 @@ const _sampleXrayArray = '''
 
 void main() {
   test(
-    'imports every valid outbound and endpoint even among invalid entries',
+    'uses the routed or proxy-tagged outbound and keeps valid endpoints',
     () {
       final result = parseXraySubscription('''
       [null, {"remarks":"Shared", "outbounds":[
@@ -127,7 +127,15 @@ void main() {
           42,
           {"address":"shared.example", "port":8443, "password":"two"}
         ]}},
-        {"tag":"ws", "protocol":"vless", "settings":{"vnext":[
+        {"tag":"unused", "protocol":"socks", "settings":{"servers":[
+          {"address":"unused.example", "port":1080}
+        ]}}
+      ], "routing":{"rules":[{"domain":["test.example"], "outboundTag":"plain"}]}},
+      {"remarks":"Switched", "outbounds":[
+        {"tag":"decoy", "protocol":"trojan", "settings":{"servers":[
+          {"address":"decoy.example", "port":443, "password":"one"}
+        ]}},
+        {"tag":"proxy", "protocol":"vless", "settings":{"vnext":[
           {"address":"shared.example", "port":2053, "users":[{"id":"id"}]}
         ]}, "streamSettings":{"network":"ws", "wsSettings":{"headers":{
           "host":"cdn.example", "X-Test":"value"
@@ -139,7 +147,16 @@ void main() {
         8443,
         2053,
       ]);
-      expect(result.servers.map((server) => server.name).toSet(), hasLength(3));
+      expect(result.servers.map((server) => server.name), [
+        'Shared',
+        'Shared',
+        'Switched',
+      ]);
+      expect(result.servers.map((server) => server.xrayProfileIndex), [
+        1,
+        1,
+        2,
+      ]);
       expect(result.skipped, hasLength(2));
       final vless = result.servers.last.config as VlessConfig;
       expect(vless.wsHost, 'cdn.example');
